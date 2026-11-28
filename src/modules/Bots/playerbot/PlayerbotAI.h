@@ -146,6 +146,9 @@ public:
     void ResetStrategies();
     void ReInitCurrentEngine();
     void Reset();
+    bool IsWalkingToPing() const { return walkingToPing; }
+    void SetWalkingToPing(bool value) { walkingToPing = value; }
+    void InterruptMovingToPing();
     bool IsTank(Player* player);
     bool IsHeal(Player* player);
     bool IsRanged(Player* player);
@@ -209,5 +212,6 @@ protected:
     PlayerbotSecurity security;
     map<string, time_t> whispers;
     pair<ChatMsg, time_t> currentChat;
+    bool walkingToPing;
 };
 
