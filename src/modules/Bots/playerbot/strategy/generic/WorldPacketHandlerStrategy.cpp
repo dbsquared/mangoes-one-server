@@ -88,6 +88,11 @@ void WorldPacketHandlerStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
         "no non bot players around",
         NextAction::array(0, new NextAction("delay", relevance), NULL)));
 
+    // Master shift+clicked the minimap -> walk the bot to the pinged spot.
+    triggers.push_back(new TriggerNode(
+        "minimap ping",
+        NextAction::array(0, new NextAction("go to ping", relevance), NULL)));
+
 }
 
 WorldPacketHandlerStrategy::WorldPacketHandlerStrategy(PlayerbotAI* ai) : PassTroughStrategy(ai)
@@ -102,6 +107,7 @@ WorldPacketHandlerStrategy::WorldPacketHandlerStrategy(PlayerbotAI* ai) : PassTr
     supported.push_back("lfg teleport");
     supported.push_back("random bot update");
     supported.push_back("inventory change failure");
+    supported.push_back("minimap ping");
 }
 
 
