@@ -592,6 +592,16 @@ void Engine::LogAction(const char* format, ...)
     }
     else
     {
+        // The trace line is only useful when debugging bot behaviour. It is
+        // produced on every AI tick for every bot, which floods the server log
+        // during combat for no gameplay benefit. The lastAction buffer above is
+        // still filled either way, so the `action` chat command keeps working
+        // regardless of this switch.
+        if (!sPlayerbotAIConfig.logActions)
+        {
+            return;
+        }
+
         Player* bot = ai->GetBot();
         if (sPlayerbotAIConfig.logInGroupOnly && !bot->GetGroup())
         {
