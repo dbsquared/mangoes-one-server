@@ -63,6 +63,37 @@ handle: the target is dead, friendly, charmed, feared, isolated, on another map,
 or has no line of sight. Only the "too far but otherwise fine" case is removed,
 which is exactly the case that produced the ping-pong.
 
+## Second fix: casting range did not match the reach-spell stop threshold
+
+After the first fix the engine stopped flapping, but a bot could still be seen
+creeping back and forth instead of casting. The values trace showed it parked at
+a distance of 25.0-25.5 yards from its target while `frostbolt` reported
+IMPOSSIBLE on every attempt.
+
+Two thresholds disagreed:
+
+- `ReachTargetAction::isUseful()` stops walking when the target is within
+  `spellDistance + contactDistance` (25 + 0.5 = 25.5 by default).
+- `CastSpellAction::isPossible()` required `distance <= range`, where `range`
+  is `spellDistance` (25).
+
+The band between 25.0 and 25.5 was therefore dead: `reach spell` considered the
+bot close enough and stopped, while the cast still found the target out of range.
+The bot hovered on that boundary and drifted with the target.
+
+`CastSpellAction::isPossible()` now applies the same `contactDistance` tolerance,
+so both thresholds coincide at `spellDistance + contactDistance`:
+
+```cpp
+if (AI_VALUE2(float, "distance", GetTargetName()) > range + sPlayerbotAIConfig.contactDistance)
+{
+    return false;
+}
+```
+
+`CastMeleeSpellAction` sets `range = ATTACK_DISTANCE`; the added tolerance there
+is 0.5 yards and does not change melee behaviour in any meaningful way.
+
 ## Behaviour changes
 
 - A bot that is 50-150 yards from a live, valid target now keeps the target and
