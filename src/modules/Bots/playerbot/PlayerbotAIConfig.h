@@ -84,7 +84,9 @@ public:
     bool randomBotJoinLfg; ///< Indicates if random bots should join Looking For Group.
     bool randomBotLoginAtStartup; ///< Indicates if random bots should login at startup.
     uint32 randomBotTeleLevel; ///< The teleport level for random bots.
-    bool logInGroupOnly, logValuesPerTick;
+    bool logInGroupOnly; ///< Log AI action trace lines only for bots that are in a group.
+    bool logValuesPerTick; ///< Log all values on every AI tick.
+    bool logActions; ///< Write AI action trace lines to the server log.
     bool fleeingEnabled; ///< Indicates if fleeing is enabled for bots.
     std::string combatStrategies, nonCombatStrategies;
     std::string randomBotCombatStrategies, randomBotNonCombatStrategies;

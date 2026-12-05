@@ -5,8 +5,15 @@
 
 using namespace ai;
 
+// The default check interval of 1 second is too aggressive for this value.
+// CalculatedValue::Get() treats any interval below 2 as "recalculate on every
+// second boundary", and one instance exists per distinct spell name a bot's
+// strategies reference. Each recalculation walks the bot's entire spell map,
+// so the cost scales with (bot count x spell name count x spell book size).
+// Five seconds keeps the result responsive to spell book changes while
+// removing most of the repeated work.
 SpellIdValue::SpellIdValue(PlayerbotAI* ai) :
-        CalculatedValue<uint32>(ai, "spell id")
+        CalculatedValue<uint32>(ai, "spell id", 5)
 {
 }
 
