@@ -10,6 +10,7 @@
 #include "../../LootObjectStack.h"
 #include "../../PlayerbotAIConfig.h"
 #include "MotionGenerators/TargetedMovementGenerator.h"
+#include "DBCStores.h"
 
 using namespace ai;
 
@@ -47,6 +48,48 @@ bool MovementAction::MoveNear(WorldObject* target, float distance)
     return false;
 }
 
+bool MovementAction::CanBreakCast(bool urgent)
+{
+    if (!bot->IsNonMeleeSpellCasted(true))
+    {
+        return true;
+    }
+
+    if (urgent)
+    {
+        return true;
+    }
+
+    Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if (!cast)
+    {
+        cast = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    }
+
+    if (!cast || !cast->m_spellInfo)
+    {
+        // Something is being cast but we cannot inspect it; treat it as breakable.
+        return true;
+    }
+
+    Unit* castTarget = cast->m_targets.getUnitTarget();
+    if (!castTarget)
+    {
+        // Self or ground-targeted cast; distance to a unit does not apply.
+        return true;
+    }
+
+    float maxRange = GetSpellMaxRange(sSpellRangeStore.LookupEntry(cast->m_spellInfo->RangeIndex));
+    if (maxRange <= 0)
+    {
+        // No range data (melee-range or exotic spell): do not guess, keep the cast.
+        return false;
+    }
+
+    // The cast is only pointless once the target is out of the spell's real range.
+    return bot->GetDistance(castTarget) > maxRange;
+}
+
 bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z)
 {
     if (!bot->IsUnderWater())
@@ -77,6 +120,12 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z)
 
         if (bot->IsNonMeleeSpellCasted(true))
         {
+            if (!CanBreakCast(urgentMove))
+            {
+                // Keep casting; do not move this tick.
+                return false;
+            }
+
             bot->CastStop();
             ai->InterruptSpell();
         }
@@ -253,6 +302,12 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
     if (bot->IsNonMeleeSpellCasted(true))
     {
+        if (!CanBreakCast())
+        {
+            // Keep casting; do not follow this tick.
+            return false;
+        }
+
         bot->CastStop();
         ai->InterruptSpell();
     }
@@ -319,7 +374,11 @@ bool MovementAction::Flee(Unit *target)
         return false;
     }
 
-    return MoveTo(target->GetMapId(), rx, ry, rz);
+    // Fleeing is an emergency: it may cancel an in-progress cast.
+    urgentMove = true;
+    bool moved = MoveTo(target->GetMapId(), rx, ry, rz);
+    urgentMove = false;
+    return moved;
 }
 
 bool FleeAction::Execute(Event event)

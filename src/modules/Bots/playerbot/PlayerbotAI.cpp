@@ -1282,8 +1282,14 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target)
     Spell *spell = new Spell(bot, pSpellInfo, false);
     if (bot->isMoving() && spell->GetCastTime())
     {
+        // A moving bot cannot start a cast-time spell. Previously this just
+        // failed the cast, so a bot that was following its master never managed
+        // to begin a heal or a nuke at all: every tick it was moving, so every
+        // cast attempt returned false. Stop first and let the next tick cast
+        // from a standstill instead of giving up.
         delete spell;
-        spell->cancel();
+        bot->StopMoving();
+        bot->clearUnitState(UNIT_STAT_MOVING);
         return false;
     }
 
