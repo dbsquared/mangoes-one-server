@@ -15,6 +15,12 @@ using namespace ai;
 SpellIdValue::SpellIdValue(PlayerbotAI* ai) :
         CalculatedValue<uint32>(ai, "spell id", 5)
 {
+    // CalculatedValue seeds lastCheckTime with (now - rand() % checkInterval),
+    // which for any interval >= 2 is less than the interval itself. On the
+    // first Get() the cache check would fail and the default-constructed 0
+    // would be returned, making the bot believe the spell does not exist.
+    // Force that first read to perform the real calculation.
+    lastCheckTime = 0;
 }
 
 uint32 SpellIdValue::Calculate()

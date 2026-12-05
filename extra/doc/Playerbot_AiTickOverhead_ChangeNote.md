@@ -88,6 +88,12 @@ The only observable difference is that a spell learned or removed from the bot's
 spell book is picked up after up to 5 seconds instead of within the same
 second. Bots do not change their spell book mid-fight.
 
+The constructor also resets `lastCheckTime` to zero. `CalculatedValue` seeds it
+with `(now - rand() % checkInterval)`, which is always shorter than a 5 second
+interval, so without the reset the first `Get()` of every new value instance
+would return the default-constructed 0 as the spell id and the bot would treat
+the spell as unknown. The reset makes the first read perform the real lookup.
+
 ## Configuration
 
 ```
