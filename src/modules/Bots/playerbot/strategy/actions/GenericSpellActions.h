@@ -198,6 +198,14 @@ namespace ai
 
         virtual string GetTargetName() { return "party member to heal"; }
         virtual string getName() { return PartyMemberActionNameSupport::getName(); }
+
+        // A heal is cast on a party member, so getting into range must approach
+        // that party member - not the enemy "current target" that the generic
+        // CastSpellAction prerequisite would walk to.
+        virtual NextAction** getPrerequisites()
+        {
+            return NextAction::merge(NextAction::array(0, new NextAction("reach party member to heal"), NULL), Action::getPrerequisites());
+        }
     };
 
     class ResurrectPartyMemberAction : public CastSpellAction
