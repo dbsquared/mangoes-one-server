@@ -21,6 +21,7 @@
 #include "SayAction.h"
 #include "OutfitAction.h"
 #include "RandomBotUpdateAction.h"
+#include "GoToPingAction.h"
 
 namespace ai
 {
@@ -79,9 +80,11 @@ namespace ai
             creators["random bot update"] = &ActionContext::random_bot_update;
             creators["delay"] = &ActionContext::delay;
             creators["greet"] = &ActionContext::greet;
+            creators["go to ping"] = &ActionContext::go_to_ping;
         }
 
     private:
+        static Action* go_to_ping(PlayerbotAI* ai) { return new GoToPingAction(ai); }
         static Action* greet(PlayerbotAI* ai) { return new GreetAction(ai); }
         static Action* check_mail(PlayerbotAI* ai) { return new CheckMailAction(ai); }
         static Action* drop_target(PlayerbotAI* ai) { return new DropTargetAction(ai); }

@@ -146,6 +146,8 @@ set(BOT_SRCS
     playerbot/strategy/actions/GoAction.h
     playerbot/strategy/actions/GossipHelloAction.cpp
     playerbot/strategy/actions/GossipHelloAction.h
+    playerbot/strategy/actions/GoToPingAction.cpp
+    playerbot/strategy/actions/GoToPingAction.h
     playerbot/strategy/actions/GreetAction.cpp
     playerbot/strategy/actions/GreetAction.h
     playerbot/strategy/actions/GuildAcceptAction.cpp
