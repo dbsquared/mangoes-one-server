@@ -56,6 +56,27 @@ bool AddAllLootAction::isUseful()
 
 bool AddAllLootAction::AddLoot(ObjectGuid guid)
 {
+    // Same guard as gathering, applied to whatever the bot is about to walk off to.
+    // Without it a following bot queued corpses anywhere within its scan range and left
+    // the master behind to reach them.
+    Player* master = ai->GetMaster();
+    if (master && ai->HasStrategy("follow master", BOT_STATE_NON_COMBAT))
+    {
+        WorldObject* wo = LootObject(bot, guid).GetWorldObject(bot);
+        if (wo && master->GetDistance2d(wo) > LOOTING_MASTER_RANGE)
+        {
+            return false;
+        }
+
+        // Master is busy looting: do not queue more, and drop what is already queued so an
+        // in-flight "move to loot" does not carry the bot away mid-loot.
+        if (master->GetLootGuid())
+        {
+            AI_VALUE(LootObjectStack*, "available loot")->Clear();
+            return false;
+        }
+    }
+
     return AI_VALUE(LootObjectStack*, "available loot")->Add(guid);
 }
 
@@ -103,8 +124,25 @@ bool AddGatheringLootAction::AddLoot(ObjectGuid guid)
     Player* master = ai->GetMaster();
     if (master && ai->HasStrategy("follow master", BOT_STATE_NON_COMBAT))
     {
+        // The old check measured how far the BOT is from the master, which says nothing
+        // about the thing being gathered: a bot standing at the master's side passed it
+        // for every node within 75 yd, then ran off to the far one. What matters is how far
+        // the NODE is from the master, because that is how far the bot is about to go.
         float masterDist = bot->GetDistance(master);
         if (masterDist > sPlayerbotAIConfig.reactDistance / 2)
+        {
+            return false;
+        }
+
+        if (master->GetDistance2d(wo) > GATHERING_MASTER_RANGE)
+        {
+            return false;
+        }
+
+        // While the master is looting, do not start gathering: the bot would wander off
+        // mid-loot and the master would lose it. Leave the node alone until the master is
+        // done.
+        if (master->GetLootGuid())
         {
             return false;
         }

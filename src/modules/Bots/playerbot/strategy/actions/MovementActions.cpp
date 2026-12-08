@@ -8,6 +8,7 @@
 #include "MovementGenerator.h"
 #include "../../FleeManager.h"
 #include "../../LootObjectStack.h"
+#include "AddLootAction.h"
 #include "../../PlayerbotAIConfig.h"
 #include "MotionGenerators/TargetedMovementGenerator.h"
 #include "DBCStores.h"
@@ -493,6 +494,32 @@ bool MoveToLootAction::Execute(Event event)
     }
 
     WorldObject *wo = loot.GetWorldObject(bot);
+    if (!wo)
+    {
+        return false;
+    }
+
+    Player* master = ai->GetMaster();
+    if (master && ai->HasStrategy("follow master", BOT_STATE_NON_COMBAT))
+    {
+        // Master started looting while this bot was already on its way: abandon the trip and
+        // go back to the master rather than arriving after the loot is gone. AddLootAction
+        // refuses to queue new targets while the master loots, but a target queued earlier
+        // would still carry the bot away, so cancel here too.
+        if (master->GetLootGuid())
+        {
+            AI_VALUE(LootObjectStack*, "available loot")->Clear();
+            return false;
+        }
+
+        // Same range rule the queueing side applies, re-checked at the moment of moving:
+        // the master may have walked off since the target was queued.
+        if (master->GetDistance2d(wo) > LOOTING_MASTER_RANGE)
+        {
+            return false;
+        }
+    }
+
     return MoveNear(wo);
 }
 
