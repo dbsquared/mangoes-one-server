@@ -883,6 +883,12 @@ void Group::MasterLoot(WorldObject* pSource, Loot* loot)
         }
     }
 
+    // Quest-only drops are stored in a separate list and therefore never reach
+    // the loop above. Without this, a white quest item is treated as if it were
+    // above the threshold and the master-loot check rejects every attempt to
+    // loot it, including the master looter's own.
+    loot->MarkQuestItemsBelowThreshold(uint32(m_lootThreshold));
+
     uint32 real_count = 0;
 
     WorldPacket data(SMSG_LOOT_MASTER_LIST, 330);
