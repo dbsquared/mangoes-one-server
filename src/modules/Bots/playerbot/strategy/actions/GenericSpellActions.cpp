@@ -11,7 +11,13 @@ bool CastSpellAction::Execute(Event event)
 
 bool CastSpellAction::isPossible()
 {
-    if (AI_VALUE2(float, "distance", GetTargetName()) > range)
+    // Allow the same contactDistance tolerance that reach spell uses as its
+    // "close enough, stop walking" threshold. Without it the two thresholds
+    // differ by contactDistance: reach spell stops moving at
+    // spellDistance + contactDistance while casting still requires
+    // spellDistance, leaving a band where the bot neither walks closer nor
+    // casts, and it oscillates in place as the target drifts.
+    if (AI_VALUE2(float, "distance", GetTargetName()) > range + sPlayerbotAIConfig.contactDistance)
     {
         return false;
     }

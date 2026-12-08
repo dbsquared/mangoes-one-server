@@ -20,6 +20,51 @@ bool Formation::IsNullLocation(WorldLocation const& loc)
 }
 
 
+bool MoveAheadFormation::IsMasterTravelling(Player* master)
+{
+    float x = master->GetPositionX();
+    float y = master->GetPositionY();
+
+    // Decide from where the master actually IS, not from the movement flags it reports.
+    // A standing player re-sends movement flags on heartbeats and camera turns, so
+    // isMoving() flickers while the master has not moved an inch -- and every flicker
+    // used to shove the formation point tooCloseDistance ahead, then snap it back, which
+    // is what made the bots pace forwards and backwards around a stationary master.
+    //
+    // 0.5 yd of displacement turned out to be far too easy to reach by accident: another
+    // bot bumping the master, or the client reporting a slightly different coordinate, is
+    // enough. Require a real stride (2 yd) AND two consecutive evaluations that agree,
+    // so a single jittery sample cannot latch travel on.
+    const float TRAVEL_STRIDE_SQ = 2.0f * 2.0f;
+
+    if (!master->isMoving())
+    {
+        m_masterTravelling = false;
+        m_masterTravelStreak = 0;
+    }
+    else
+    {
+        float dx = x - m_lastMasterX;
+        float dy = y - m_lastMasterY;
+        if (dx * dx + dy * dy > TRAVEL_STRIDE_SQ)
+        {
+            if (++m_masterTravelStreak >= 2)
+            {
+                m_masterTravelling = true;
+            }
+        }
+        else
+        {
+            m_masterTravelStreak = 0;
+            m_masterTravelling = false;
+        }
+    }
+
+    m_lastMasterX = x;
+    m_lastMasterY = y;
+    return m_masterTravelling;
+}
+
 WorldLocation MoveAheadFormation::GetLocation()
 {
     Player* master = GetMaster();
@@ -38,7 +83,7 @@ WorldLocation MoveAheadFormation::GetLocation()
     float y = loc.coord_y;
     float z = loc.coord_z;
 
-    if (master->isMoving())
+    if (IsMasterTravelling(master))
     {
         float ori = master->GetOrientation();
         float x1 = x + sPlayerbotAIConfig.tooCloseDistance * cos(ori);
@@ -55,6 +100,7 @@ WorldLocation MoveAheadFormation::GetLocation()
     {
         return Formation::NullLocation;
     }
+
 
     return WorldLocation(master->GetMapId(), x, y, ground + 0.5f);
 }
@@ -329,39 +375,23 @@ namespace ai
 
 float Formation::GetFollowAngle()
 {
-    Player* master = GetMaster();
-    Group* group = bot->GetGroup();
-    int index = 0, total = 1;
-    float start = (master ? master->GetOrientation() : 0.0f);
-    if (!group && master)
-    {
-        for (PlayerBotMap::const_iterator i = master->GetPlayerbotMgr()->GetPlayerBotsBegin(); i != master->GetPlayerbotMgr()->GetPlayerBotsEnd(); ++i)
-        {
-            if (i->second == bot) index = total;
-            {
-                total++;
-            }
-        }
-    }
-    else
-    {
-        for (GroupReference *ref = group->GetFirstMember(); ref; ref = ref->next())
-        {
-            if ( ref->getSource() == master)
-            {
-                continue;
-            }
+    // Every bot takes a fixed bearing derived from its OWN guid.
+    //
+    // The old version built the bearing out of two things that are never stable here:
+    //
+    //  1. `start = master->GetOrientation()` -- the master's facing. Turning the camera
+    //     rotates every bot's slot around the master, so a player who merely looks around
+    //     drags the whole formation in circles while standing perfectly still.
+    //  2. `index` / `total` from walking group->GetFirstMember() -- both the order and the
+    //     membership flicker (Tall dropped out of the roster 541 times in one session),
+    //     so a bot's slot moved whenever the roster did.
+    //
+    // Note this is a different function from MovementAction::GetFollowAngle(); formations
+    // call this one, and it had been left untouched while the other was being fixed.
+    const uint32 FORMATION_SLOT_COUNT = 8;
+    uint32 slot = bot->GetObjectGuid().GetCounter() % FORMATION_SLOT_COUNT;
 
-            if ( ref->getSource() == bot)
-            {
-                index = total;
-            }
-
-            total++;
-        }
-    }
-
-    return start + (0.125f + 1.75f * index / total + (total == 2 ? 0.125f : 0.0f)) * M_PI;
+    return 2 * M_PI / FORMATION_SLOT_COUNT * slot;
 }
 
 FormationValue::FormationValue(PlayerbotAI* ai) : ManualSetValue<Formation*>(ai, new NearFormation(ai), "formation")

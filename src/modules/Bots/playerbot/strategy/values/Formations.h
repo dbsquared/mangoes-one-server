@@ -42,6 +42,18 @@ namespace ai
         MoveAheadFormation(PlayerbotAI* ai, string name) : MoveFormation(ai, name) {}
         virtual WorldLocation GetLocation();
         virtual WorldLocation GetLocationInternal() { return NullLocation; }
+
+    protected:
+        /// True while the master is genuinely travelling, as opposed to merely holding a
+        /// movement flag. Player::isMoving() reports the client's movement flags, which a
+        /// standing player re-sends on heartbeats and camera turns; latching on those makes
+        /// the formation point jump ahead and back every time the flag flickers.
+        bool IsMasterTravelling(Player* master);
+
+        float m_lastMasterX = 0.0f;   ///< Master position when travel was last evaluated.
+        float m_lastMasterY = 0.0f;
+        bool m_masterTravelling = false;
+        uint32 m_masterTravelStreak = 0;   ///< Consecutive evaluations that saw a real stride.
     };
 
     class FormationValue : public ManualSetValue<Formation*>
