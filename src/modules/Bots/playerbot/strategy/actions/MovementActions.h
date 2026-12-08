@@ -28,6 +28,17 @@ namespace ai
 
     protected:
         Player* bot;
+
+        /// Destination of the last MovePoint() this action issued, and whether one was
+        /// ever issued. PointMovementGenerator is one-shot -- it pops itself on arrival --
+        /// so "what is on the motion stack right now" cannot answer "am I already heading
+        /// there": the stack reads IDLE while the bot is still short of the point, and the
+        /// next tick re-issues MovePoint, whose Initialize() calls StopMoving() and kills
+        /// the leg before it gets anywhere. Remembering our own last destination does.
+        bool m_hasLastMoveDest = false;
+        float m_lastMoveDestX = 0.0f;
+        float m_lastMoveDestY = 0.0f;
+        float m_lastMoveDestZ = 0.0f;
     };
 
     class FleeAction : public MovementAction
