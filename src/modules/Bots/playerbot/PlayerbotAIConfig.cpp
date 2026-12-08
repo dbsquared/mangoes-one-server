@@ -69,6 +69,7 @@ PlayerbotAIConfig::PlayerbotAIConfig()
       randomBotTeleLevel(0),
       logInGroupOnly(false),
       logValuesPerTick(false),
+      logActions(false),
       fleeingEnabled(false),
       randomBotMinLevel(0),
       randomBotMaxLevel(0),
@@ -203,6 +204,7 @@ bool PlayerbotAIConfig::Initialize()
     randomBotJoinLfg = config.GetBoolDefault("AiPlayerbot.RandomBotJoinLfg", true);
     logInGroupOnly = config.GetBoolDefault("AiPlayerbot.LogInGroupOnly", true);
     logValuesPerTick = config.GetBoolDefault("AiPlayerbot.LogValuesPerTick", false);
+    logActions = config.GetBoolDefault("AiPlayerbot.LogActions", false);
     fleeingEnabled = config.GetBoolDefault("AiPlayerbot.FleeingEnabled", true);
     randomBotMinLevel = config.GetIntDefault("AiPlayerbot.RandomBotMinLevel", 1);
     randomBotMaxLevel = config.GetIntDefault("AiPlayerbot.RandomBotMaxLevel", 255);
