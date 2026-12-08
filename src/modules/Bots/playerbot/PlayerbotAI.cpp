@@ -1282,14 +1282,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target)
     Spell *spell = new Spell(bot, pSpellInfo, false);
     if (bot->isMoving() && spell->GetCastTime())
     {
-        // A moving bot cannot start a cast-time spell. Failing the cast here
-        // made a bot that follows its moving master loop forever: stop, fail,
-        // get pulled away again by "follow", stop, fail... and the spell never
-        // started. Stop the bot and continue casting in this same call instead,
-        // so a decided cast is not deferred to a tick where the bot may be
-        // moving again.
-        bot->StopMoving();
-        bot->clearUnitState(UNIT_STAT_MOVING);
+        delete spell;
+        spell->cancel();
+        return false;
     }
 
     SpellCastTargets targets;
@@ -1347,11 +1342,12 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target)
 
     if (!bot->IsInFront(faceTo, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT) && !bot->IsTaxiFlying())
     {
-        // Turn towards the target and keep going. Failing here meant a bot that
-        // was facing away (a healer looking at the enemy while its ally is
-        // behind it) burned a full global cooldown on every attempt and never
-        // cast. Turning is synchronous, so the cast can proceed right away.
         bot->SetFacingTo(bot->GetAngle(faceTo));
+        spell->cancel();
+        delete spell;
+        SetNextCheckDelay(sPlayerbotAIConfig.globalCoolDown);
+
+        return false;
     }
 
     spell->prepare(&targets);
