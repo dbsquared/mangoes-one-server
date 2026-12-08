@@ -78,6 +78,153 @@ bool AcceptQuestAction::Execute(Event event)
     return AcceptQuest(qInfo, guid);
 }
 
+bool AcceptQuestsAction::Execute(Event event)
+{
+    accepted.clear();
+    refused.clear();
+    skipped = 0;
+
+    ObjectGuid guid = event.getObject();
+    if (!guid)
+    {
+        Player* master = GetMaster();
+        if (master)
+        {
+            guid = master->GetSelectionGuid();
+        }
+    }
+
+    if (!guid)
+    {
+        return false;
+    }
+
+    Creature* creature = ai->GetCreature(guid);
+    GameObject* go = creature ? NULL : ai->GetGameObject(guid);
+    WorldObject* questGiver = creature ? (WorldObject*)creature : (WorldObject*)go;
+    if (!questGiver)
+    {
+        return false;
+    }
+
+    if (creature)
+    {
+        if (!creature->isQuestGiver())
+        {
+            return false;
+        }
+    }
+    else if (!go || go->GetGoType() != GAMEOBJECT_TYPE_QUESTGIVER)
+    {
+        return false;
+    }
+
+    // Stay quiet when the bot is too far away to talk; nagging the master about it is noise.
+    if (bot->GetDistance(questGiver) > INTERACTION_DISTANCE)
+    {
+        return false;
+    }
+
+    if (creature && bot->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_QUESTGIVER))
+    {
+        // Greet the same NPC the master just greeted, so the bot really talks to it.
+        WorldPacket hello(CMSG_QUESTGIVER_HELLO);
+        hello << guid;
+        bot->GetSession()->HandleQuestgiverHelloOpcode(hello);
+        bot->SetFacingToObject(creature);
+        bot->TalkedToCreature(creature->GetEntry(), guid);
+    }
+
+    return ProcessQuests(questGiver);
+}
+
+void AcceptQuestsAction::ProcessQuest(Quest const* quest, WorldObject* questGiver)
+{
+    QuestStatus status = bot->GetQuestStatus(quest->GetQuestId());
+
+    // Handing in a finished quest is the job of "talk to quest giver"; only pick up new ones.
+    if (status != QUEST_STATUS_NONE && status != QUEST_STATUS_AVAILABLE)
+    {
+        return;
+    }
+
+    if (IsTrivialQuest(quest))
+    {
+        ++skipped;
+        return;
+    }
+
+    string reason;
+    if (AcceptQuest(quest, questGiver->GetObjectGuid().GetRawValue(), reason))
+    {
+        accepted.push_back(chat->formatQuest(quest));
+        return;
+    }
+
+    refused.push_back(make_pair(chat->formatQuest(quest), reason));
+}
+
+void AcceptQuestsAction::ProcessQuestsDone(WorldObject* questGiver)
+{
+    if (accepted.empty() && refused.empty() && !skipped)
+    {
+        return;
+    }
+
+    string name = questGiver->GetName();
+
+    if (!accepted.empty())
+    {
+        ostringstream out;
+        out << "Took " << accepted.size() << " quest(s) from " << name << ": ";
+        for (size_t i = 0; i < accepted.size(); ++i)
+        {
+            if (i)
+            {
+                out << ", ";
+            }
+            out << accepted[i];
+        }
+
+        if (skipped)
+        {
+            out << " (" << skipped << " grey quest(s) left alone)";
+        }
+
+        ai->TellMaster(out);
+    }
+    else if (skipped)
+    {
+        ostringstream out;
+        out << "Only grey quests left at " << name << ", nothing taken (" << skipped << ")";
+        ai->TellMaster(out);
+    }
+
+    if (refused.empty())
+    {
+        return;
+    }
+
+    ostringstream header;
+    header << "Cannot take " << refused.size() << " quest(s) from " << name << ":";
+    ai->TellMaster(header);
+
+    uint32 listed = 0;
+    for (size_t i = 0; i < refused.size() && listed < 6; ++i, ++listed)
+    {
+        ostringstream out;
+        out << " - " << refused[i].first << ": " << refused[i].second;
+        ai->TellMaster(out);
+    }
+
+    if (refused.size() > listed)
+    {
+        ostringstream out;
+        out << " ... and " << (refused.size() - listed) << " more";
+        ai->TellMaster(out);
+    }
+}
+
 bool AcceptQuestShareAction::Execute(Event event)
 {
     Player* master = GetMaster();
