@@ -343,6 +343,12 @@ struct Loot
         void NotifyItemRemoved(uint8 lootIndex);
         void NotifyQuestItemRemoved(uint8 questIndex);
         void NotifyMoneyRemoved();
+
+        /// Marks quest-only drops below the group loot threshold as freely lootable.
+        /// Quest items live in m_questItems and are not covered by Group::MasterLoot()'s
+        /// regular items loop, which would otherwise leave white quest drops stuck
+        /// behind the master-loot permission check.
+        void MarkQuestItemsBelowThreshold(uint32 threshold);
         void AddLooter(ObjectGuid guid) { m_playersLooting.insert(guid); }
         void RemoveLooter(ObjectGuid guid) { m_playersLooting.erase(guid); }
 

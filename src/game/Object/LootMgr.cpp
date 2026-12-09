@@ -949,6 +949,25 @@ bool Loot::IsWinner(Player * player)
 }
 
 /**
+ * @brief Marks quest-only drops below the group loot threshold as freely lootable.
+ *
+ * @param threshold The group's loot quality threshold.
+ */
+void Loot::MarkQuestItemsBelowThreshold(uint32 threshold)
+{
+    for (LootItemList::iterator i = m_questItems.begin(); i != m_questItems.end(); ++i)
+    {
+        ItemPrototype const* proto = ObjectMgr::GetItemPrototype(i->itemid);
+        if (!proto || proto->Quality >= threshold)
+        {
+            continue;
+        }
+
+        i->is_underthreshold = 1;
+    }
+}
+
+/**
  * @brief Retrieves the loot item visible in a slot for a player.
  *
  * @param lootSlot The player-visible loot slot.
