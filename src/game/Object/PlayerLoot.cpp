@@ -223,6 +223,18 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                         loot->FillLoot(lootid, LootTemplates_Gameobject, this, false);
                         loot->generateMoneyLoot(goInfo->MinMoneyLoot, goInfo->MaxMoneyLoot);
 
+                        // Group::MasterLoot() is only called for game objects that opt in
+                        // via groupLootRules. Quest-only drops gathered from other objects
+                        // (for example Timberling Sprout) would otherwise keep
+                        // is_underthreshold = 0 and be rejected by the master-loot guard.
+                        if (Group* group = GetGroup())
+                        {
+                            if (group->GetLootMethod() == MASTER_LOOT)
+                            {
+                                loot->MarkQuestItemsBelowThreshold(group->GetLootThreshold());
+                            }
+                        }
+
                         if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && goInfo->chest.groupLootRules)
                         {
                             if (Group* group = go->GetGroupLootRecipient())
