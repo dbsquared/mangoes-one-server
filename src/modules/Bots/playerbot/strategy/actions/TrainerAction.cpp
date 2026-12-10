@@ -1,5 +1,6 @@
 #include <cmath>
 #include <algorithm>
+#include <vector>
 #include "botpch.h"
 #include "../../playerbot.h"
 #include "TrainerAction.h"
@@ -14,7 +15,7 @@ void TrainerAction::Learn(uint32 cost, TrainerSpell const* tSpell, ostringstream
     }
 
     bot->ModifyMoney(-int32(cost));
-    bot->CastSpell(bot, tSpell->spell, true);
+    bot->learnSpell(tSpell->spell, false);
 
     msg << " - learned";
 }
@@ -77,6 +78,147 @@ void TrainerAction::List(Creature* creature, TrainerSpellAction action, SpellIds
 }
 
 
+void TrainerAction::LearnAll(Creature* creature, Event& event)
+{
+    TrainerSpellData const* cSpells = creature->GetTrainerSpells();
+    TrainerSpellData const* tSpells = creature->GetTrainerTemplateSpells();
+
+    SpellIds seen;
+    vector<TrainerSpell const*> candidates;
+    TrainerSpellData const* spellLists[] = { cSpells, tSpells };
+    for (TrainerSpellData const* spellList : spellLists)
+    {
+        if (!spellList)
+        {
+            continue;
+        }
+
+        for (TrainerSpellMap::const_iterator itr = spellList->spellList.begin(); itr != spellList->spellList.end(); ++itr)
+        {
+            TrainerSpell const* tSpell = &itr->second;
+            if (tSpell && tSpell->spell && seen.insert(tSpell->spell).second)
+            {
+                candidates.push_back(tSpell);
+            }
+        }
+    }
+
+    if (candidates.empty())
+    {
+        ai->TellMaster("No spells can be learned from this trainer");
+        return;
+    }
+
+    // Greet the same trainer the master just talked to, if the bot is close enough.
+    WorldPacket& packet = event.getPacket();
+    ObjectGuid guid = event.getObject();
+    if (!packet.empty() && guid == creature->GetObjectGuid() &&
+        bot->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_NONE))
+    {
+        WorldPacket hello(packet);
+        hello.rpos(0);
+        bot->GetSession()->HandleGossipHelloOpcode(hello);
+        bot->SetFacingToObject(creature);
+        bot->TalkedToCreature(creature->GetEntry(), creature->GetObjectGuid());
+    }
+
+    float discount = bot->GetReputationPriceDiscount(creature);
+    SpellIds attempted;
+    vector<string> learned;
+    vector<string> unaffordable;
+    uint32 paid = 0;
+    uint32 needed = 0;
+
+    // A trainer can offer higher ranks that only turn green after a lower rank is learned.
+    for (uint32 pass = 0; pass < 8; ++pass)
+    {
+        bool learnedThisPass = false;
+        for (TrainerSpell const* tSpell : candidates)
+        {
+            if (attempted.find(tSpell->spell) != attempted.end())
+            {
+                continue;
+            }
+
+            if (bot->GetTrainerSpellState(tSpell, tSpell->reqLevel) != TRAINER_SPELL_GREEN)
+            {
+                continue;
+            }
+
+            SpellEntry const* spellInfo = sSpellStore.LookupEntry(tSpell->spell);
+            if (!spellInfo)
+            {
+                continue;
+            }
+
+            attempted.insert(tSpell->spell);
+            uint32 cost = uint32(floor(tSpell->spellCost * discount));
+            if (bot->GetMoney() < cost)
+            {
+                needed += cost;
+                ostringstream out;
+                out << chat->formatSpell(spellInfo) << " (" << chat->formatMoney(cost) << ")";
+                unaffordable.push_back(out.str());
+                continue;
+            }
+
+            bot->ModifyMoney(-int32(cost));
+            bot->learnSpell(tSpell->spell, false);
+            paid += cost;
+            learned.push_back(chat->formatSpell(spellInfo));
+            learnedThisPass = true;
+        }
+
+        if (!learnedThisPass)
+        {
+            break;
+        }
+    }
+
+    if (!learned.empty())
+    {
+        ostringstream out;
+        out << "Learned from " << creature->GetName() << ": ";
+        for (size_t i = 0; i < learned.size(); ++i)
+        {
+            if (i)
+            {
+                out << ", ";
+            }
+            out << learned[i];
+        }
+        if (paid)
+        {
+            out << " for " << chat->formatMoney(paid);
+        }
+        ai->TellMaster(out);
+    }
+    else if (unaffordable.empty())
+    {
+        ostringstream out;
+        out << "No new spells to learn from " << creature->GetName();
+        ai->TellMaster(out);
+    }
+
+    if (!unaffordable.empty())
+    {
+        ostringstream out;
+        out << "Error: Not enough money to learn " << unaffordable.size()
+            << " spell(s) from " << creature->GetName() << ": ";
+        for (size_t i = 0; i < unaffordable.size(); ++i)
+        {
+            if (i)
+            {
+                out << ", ";
+            }
+            out << unaffordable[i];
+        }
+        out << " (need " << chat->formatMoney(needed)
+            << ", have " << chat->formatMoney(bot->GetMoney()) << ")";
+        ai->TellMaster(out);
+    }
+}
+
 bool TrainerAction::Execute(Event event)
 {
     string text = event.getParam();
@@ -87,7 +229,12 @@ bool TrainerAction::Execute(Event event)
         return false;
     }
 
-    Creature *creature = ai->GetCreature(master->GetSelectionGuid());
+    ObjectGuid guid = event.getObject();
+    Creature* creature = guid ? ai->GetCreature(guid) : NULL;
+    if (!creature)
+    {
+        creature = ai->GetCreature(master->GetSelectionGuid());
+    }
     if (!creature)
     {
         return false;
@@ -96,6 +243,12 @@ bool TrainerAction::Execute(Event event)
     if (!creature->IsTrainerOf(bot, false))
     {
         return false;
+    }
+
+    if (event.getSource() == "gossip hello" && text.empty())
+    {
+        LearnAll(creature, event);
+        return true;
     }
 
     // check present spell in trainer spell list
