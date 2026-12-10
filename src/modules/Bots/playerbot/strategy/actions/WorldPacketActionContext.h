@@ -39,6 +39,11 @@ namespace ai
             creators["talk to quest giver"] = &WorldPacketActionContext::turn_in_quest;
             creators["accept quest"] = &WorldPacketActionContext::accept_quest;
             creators["accept all quests"] = &WorldPacketActionContext::accept_all_quests;
+            // Takes every quest the giver offers that is neither grey nor already taken, and whispers
+            // the refusals back with their reason. Hooks gossip hello and quest objects by default,
+            // unlike "accept quest" (one quest, driven by the master) and "accept all quests"
+            // (strategy only, and it takes grey quests too).
+            creators["accept quests"] = &WorldPacketActionContext::accept_quests;
             creators["accept quest share"] = &WorldPacketActionContext::accept_quest_share;
             creators["loot roll"] = &WorldPacketActionContext::loot_roll;
             creators["revive from corpse"] = &WorldPacketActionContext::revive_from_corpse;
@@ -92,6 +97,7 @@ namespace ai
         static Action* turn_in_quest(PlayerbotAI* ai) { return new TalkToQuestGiverAction(ai); }
         static Action* accept_quest(PlayerbotAI* ai) { return new AcceptQuestAction(ai); }
         static Action* accept_all_quests(PlayerbotAI* ai) { return new AcceptAllQuestsAction(ai); }
+        static Action* accept_quests(PlayerbotAI* ai) { return new AcceptQuestsAction(ai); }
         static Action* accept_quest_share(PlayerbotAI* ai) { return new AcceptQuestShareAction(ai); }
         static Action* loot_roll(PlayerbotAI* ai) { return (QueryItemUsageAction*)new LootRollAction(ai); }
     };

@@ -15,11 +15,15 @@ namespace ai
 
     protected:
         virtual void ProcessQuest(Quest const* quest, WorldObject* questGiver) = 0;
+        virtual void ProcessQuestsDone(WorldObject* questGiver) {}
 
     protected:
         bool AcceptQuest(Quest const* quest, uint64 questGiver);
+        bool AcceptQuest(Quest const* quest, uint64 questGiver, string& reason);
         bool ProcessQuests(ObjectGuid questGiver);
         bool ProcessQuests(WorldObject* questGiver);
+        bool IsTrivialQuest(Quest const* quest);
+        string GetAcceptQuestReason(Quest const* quest);
     };
 
     class QuestObjectiveCompletedAction : public Action

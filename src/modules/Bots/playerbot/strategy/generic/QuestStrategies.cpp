@@ -27,12 +27,12 @@ void DefaultQuestStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "use game object",
         NextAction::array(0,
-            new NextAction("talk to quest giver", relevance), NULL)));
+            new NextAction("accept quests", relevance), new NextAction("talk to quest giver", relevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "gossip hello",
         NextAction::array(0,
-            new NextAction("talk to quest giver", relevance), NULL)));
+            new NextAction("accept quests", relevance), new NextAction("talk to quest giver", relevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "complete quest",
