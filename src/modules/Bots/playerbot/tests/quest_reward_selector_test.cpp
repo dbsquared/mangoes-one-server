@@ -137,7 +137,7 @@ namespace
             }
 
             std::vector<std::string> field = Split(line, '\t');
-            if (field.size() < 33)
+            if (field.size() < 34)
             {
                 std::cerr << "bad item row (" << field.size() << " fields)\n";
                 return false;
@@ -150,6 +150,7 @@ namespace
             item.base.subClass = (uint32)strtoul(field[2].c_str(), NULL, 10);
             item.base.inventoryType = (uint32)strtoul(field[3].c_str(), NULL, 10);
             item.base.armor = (uint32)strtoul(field[4].c_str(), NULL, 10);
+            item.base.foodType = (uint32)strtoul(field[33].c_str(), NULL, 10);
             item.base.allowableClass = (uint32)strtoul(field[5].c_str(), NULL, 10);
             item.base.allowableRace = (uint32)strtoul(field[6].c_str(), NULL, 10);
             item.base.requiredLevel = (uint32)strtoul(field[7].c_str(), NULL, 10);
@@ -300,6 +301,33 @@ namespace
             {
                 // Single wearable item, or only non-equipment rewards: the
                 // selector takes one even if every score is zero.
+                if (usableCount > 1 && allNonEquip)
+                {
+                    int firstFood = -1;
+                    int firstDrink = -1;
+                    for (size_t i = 0; i < choices.size(); ++i)
+                    {
+                        if (!choices[i].usable)
+                        {
+                            continue;
+                        }
+                        ConsumableKind kind = GetConsumableKind(list[i]);
+                        if (kind == CONSUMABLE_FOOD && firstFood < 0)
+                        {
+                            firstFood = (int)i;
+                        }
+                        else if (kind == CONSUMABLE_DRINK && firstDrink < 0)
+                        {
+                            firstDrink = (int)i;
+                        }
+                    }
+                    int expected = NeedsMana(ctx.cls) ? firstDrink : firstFood;
+                    if (expected >= 0)
+                    {
+                        Check(decision.chosen == expected,
+                              where + ": wrong food/drink for class resource");
+                    }
+                }
             }
             else if (decision.reason == REASON_CURRENT)
             {
@@ -470,6 +498,48 @@ namespace
             list.push_back(MakeItem(2, ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_PLATE, 10, ITEM_MOD_STAMINA, 5, 0, 0, 0, 0, 0));
             Decision d = Decide(list, MakeContext(CLASS_WARRIOR, 1, 2, 70));
             Check(d.chosen == 1, "crafted: armor beats a zero-score bag");
+        }
+
+        // Food vs drink: mana classes take water, rage/energy classes take food.
+        {
+            Item foodItem = MakeItem(1, ITEM_CLASS_CONSUMABLE, ITEM_SUBCLASS_FOOD, 0, 0, 0, 0, 0, 0, 0, 0);
+            foodItem.inventoryType = INVTYPE_NON_EQUIP;
+            foodItem.foodType = 1;
+
+            Item drinkItem = MakeItem(2, ITEM_CLASS_CONSUMABLE, ITEM_SUBCLASS_FOOD, 0, 0, 0, 0, 0, 0, 0, 0);
+            drinkItem.inventoryType = INVTYPE_NON_EQUIP;
+            drinkItem.foodType = 0;
+
+            std::vector<Item> list;
+            list.push_back(foodItem);
+            list.push_back(drinkItem);
+
+            Decision mage = Decide(list, MakeContext(CLASS_MAGE, 1, -1, 70));
+            Decision priest = Decide(list, MakeContext(CLASS_PRIEST, 1, -1, 70));
+            Decision warrior = Decide(list, MakeContext(CLASS_WARRIOR, 1, -1, 70));
+            Decision rogue = Decide(list, MakeContext(CLASS_ROGUE, 1, -1, 70));
+            Check(mage.chosen == 1, "crafted: mage takes drink");
+            Check(priest.chosen == 1, "crafted: priest takes drink");
+            Check(warrior.chosen == 0, "crafted: warrior takes food");
+            Check(rogue.chosen == 0, "crafted: rogue takes food");
+
+            // Order must not matter.
+            std::vector<Item> reversed;
+            reversed.push_back(drinkItem);
+            reversed.push_back(foodItem);
+            Decision mageReversed = Decide(reversed, MakeContext(CLASS_MAGE, 1, -1, 70));
+            Decision warriorReversed = Decide(reversed, MakeContext(CLASS_WARRIOR, 1, -1, 70));
+            Check(mageReversed.chosen == 0, "crafted: mage takes drink when listed first");
+            Check(warriorReversed.chosen == 1, "crafted: warrior takes food when listed second");
+
+            // Only food on offer: a mana class still takes it.
+            std::vector<Item> onlyFood;
+            onlyFood.push_back(foodItem);
+            onlyFood.push_back(MakeItem(3, ITEM_CLASS_CONSUMABLE, ITEM_SUBCLASS_FOOD, 0, 0, 0, 0, 0, 0, 0, 0));
+            onlyFood[1].inventoryType = INVTYPE_NON_EQUIP;
+            onlyFood[1].foodType = 2;
+            Decision mageOnlyFood = Decide(onlyFood, MakeContext(CLASS_MAGE, 1, -1, 70));
+            Check(mageOnlyFood.chosen >= 0, "crafted: mana class falls back to food");
         }
 
         // Level requirement is enforced inside the selector for weapons

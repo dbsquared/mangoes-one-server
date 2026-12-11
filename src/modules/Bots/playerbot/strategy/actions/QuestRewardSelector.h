@@ -27,12 +27,20 @@ namespace questreward
         ROLE_CASTER_DPS
     };
 
+    enum ConsumableKind
+    {
+        CONSUMABLE_NONE = 0,
+        CONSUMABLE_FOOD,
+        CONSUMABLE_DRINK
+    };
+
     struct Item
     {
         uint32 itemId;
         uint32 itemClass;
         uint32 subClass;
         uint32 inventoryType;
+        uint32 foodType;    // > 0 for food, 0 for drink, only for subclass 5
         uint32 armor;
         uint32 allowableClass;
         uint32 allowableRace;
@@ -194,6 +202,23 @@ namespace questreward
             return true;
         }
         return (int)subClass <= maxType;
+    }
+
+    // Food & Drink share subclass 5; only food has a non-zero FoodType.
+    inline ConsumableKind GetConsumableKind(Item const& item)
+    {
+        if (item.itemClass != ITEM_CLASS_CONSUMABLE ||
+            item.subClass != ITEM_SUBCLASS_FOOD)
+        {
+            return CONSUMABLE_NONE;
+        }
+        return item.foodType > 0 ? CONSUMABLE_FOOD : CONSUMABLE_DRINK;
+    }
+
+    // Warriors and rogues have no mana bar, so they prefer food over water.
+    inline bool NeedsMana(uint8 cls)
+    {
+        return cls != CLASS_WARRIOR && cls != CLASS_ROGUE;
     }
 
     inline bool IsUsable(Item const& item, Context const& ctx)
@@ -618,10 +643,14 @@ namespace questreward
         }
         else if (usableCount > 1)
         {
-            // Nothing wearable on offer (food vs water, for example): any
-            // choice is equally good, so take the first instead of asking.
+            // Nothing wearable on offer. Food and drink both restore a
+            // resource, so pick by class: mana users take drink/water, the
+            // rest take food. Any other non-equipment choice falls back to
+            // the first usable one.
             bool allNonEquip = true;
             int firstUsable = -1;
+            int firstFood = -1;
+            int firstDrink = -1;
             for (size_t i = 0; i < items.size(); ++i)
             {
                 if (!decision.choices[i].usable)
@@ -637,10 +666,21 @@ namespace questreward
                     allNonEquip = false;
                     break;
                 }
+
+                ConsumableKind kind = GetConsumableKind(items[i]);
+                if (kind == CONSUMABLE_FOOD && firstFood < 0)
+                {
+                    firstFood = (int)i;
+                }
+                else if (kind == CONSUMABLE_DRINK && firstDrink < 0)
+                {
+                    firstDrink = (int)i;
+                }
             }
             if (allNonEquip && firstUsable >= 0)
             {
-                decision.chosen = firstUsable;
+                int preferred = NeedsMana(ctx.cls) ? firstDrink : firstFood;
+                decision.chosen = preferred >= 0 ? preferred : firstUsable;
                 decision.reason = hasCurrentSpec ? REASON_CURRENT : REASON_DEFAULT;
                 decision.role = hasCurrentSpec ? currentRole : defaultRole;
             }

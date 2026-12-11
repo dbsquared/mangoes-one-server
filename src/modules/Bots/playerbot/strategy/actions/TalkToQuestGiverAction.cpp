@@ -262,6 +262,7 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, WorldObject* 
         item.itemClass = proto->Class;
         item.subClass = proto->SubClass;
         item.inventoryType = proto->InventoryType;
+        item.foodType = proto->FoodType;
         item.armor = proto->Armor;
         item.allowableClass = proto->AllowableClass;
         item.allowableRace = proto->AllowableRace;
