@@ -33,6 +33,17 @@ namespace ai
                 return false;
             }
 
+            // When the master invites us into a different party, drop the old one
+            // first so that accepting the invite leaves us only in the master's party.
+            if (master && inviter == master)
+            {
+                Group* currentGroup = bot->GetGroup();
+                if (currentGroup && currentGroup != master->GetGroup())
+                {
+                    bot->RemoveFromGroup();
+                }
+            }
+
             WorldPacket p;
             uint32 roles_mask = 0;
             p << roles_mask;
