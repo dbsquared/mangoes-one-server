@@ -15,6 +15,10 @@ bool FollowAction::Execute(Event event)
     if (!target.empty())
     {
         moved = Follow(AI_VALUE(Unit*, target));
+        if (moved)
+        {
+            ai->SetNextCheckDelay(sPlayerbotAIConfig.reactDelay);
+        }
     }
     else
     {
@@ -24,13 +28,13 @@ bool FollowAction::Execute(Event event)
             return false;
         }
 
+        // MoveTo() already scheduled the next check through WaitForReach(), scaled to how
+        // far the point is. Overriding that with reactDelay re-runs follow every 100ms,
+        // which is what kept re-issuing the same MovePoint and restarting the leg.
         moved = MoveTo(loc.mapid, loc.coord_x, loc.coord_y, loc.coord_z);
     }
 
-    if (moved) ai->SetNextCheckDelay(sPlayerbotAIConfig.reactDelay);
-    {
-        return moved;
-    }
+    return moved;
 }
 
 bool FollowAction::isUseful()
@@ -54,7 +58,13 @@ bool FollowAction::isUseful()
         distance = bot->GetDistance2d(loc.coord_x, loc.coord_y);
     }
 
-    return distance > formation->GetMaxDistance() &&
+    // The formation's own max distance, plus the same contact slack MoveTo() uses to
+    // decide it has arrived. Without the slack a bot that settles at 1.49996 against a
+    // 1.5 threshold flips between "close enough" and "too far" on every tiny nudge.
+    bool useful = distance > formation->GetMaxDistance() + sPlayerbotAIConfig.contactDistance &&
             !AI_VALUE(bool, "can loot");
+
+
+    return useful;
 }
 

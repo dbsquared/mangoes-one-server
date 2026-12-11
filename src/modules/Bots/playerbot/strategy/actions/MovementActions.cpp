@@ -1,5 +1,7 @@
 #include "Utilities/MathDefines.h"
 #include <cmath>
+#include <algorithm>
+#include <vector>
 #include "botpch.h"
 #include "../../playerbot.h"
 #include "../values/LastMovementValue.h"
@@ -11,6 +13,8 @@
 #include "AddLootAction.h"
 #include "../../PlayerbotAIConfig.h"
 #include "MotionGenerators/TargetedMovementGenerator.h"
+#include "MotionGenerators/PointMovementGenerator.h"
+#include "DBCStores.h"
 
 using namespace ai;
 
@@ -84,12 +88,69 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z)
 
         bool generatePath = !bot->IsFlying() && !bot->IsUnderWater();
         MotionMaster &mm = *bot->GetMotionMaster();
+
+        // Already walking to (essentially) this very point? Then leave the leg alone.
+        // MovePoint() Mutate()s a fresh generator, and PointMovementGenerator::Initialize()
+        // starts with owner.StopMoving() -- so re-issuing the same destination every AI
+        // tick stops the bot before it ever takes a step, and it jitters in place instead
+        // of travelling. Only re-issue when the destination actually moved.
+        //
+        // This cannot be answered from the motion stack: PointMovementGenerator is
+        // one-shot and pops itself, so while the bot is still short of the point the stack
+        // already reads IDLE and the guard lets the re-issue through. Diagnostics caught
+        // exactly that -- ISSUE and SKIP alternating on the same destination, with the bot
+        // pinned at one coordinate and moving=1 the whole time. Our own record of the last
+        // destination survives the generator popping, so ask that instead.
+        MovementGeneratorType genType = mm.GetCurrentMovementGeneratorType();
+        if (m_hasLastMoveDest)
+        {
+            // Drop a stale record: if the bot is already standing on the point we last
+            // issued, that leg is finished, and a slightly different destination now is a
+            // genuinely new request rather than a re-issue to suppress.
+            float toLastX = m_lastMoveDestX - bot->GetPositionX();
+            float toLastY = m_lastMoveDestY - bot->GetPositionY();
+            if (toLastX * toLastX + toLastY * toLastY <=
+                    sPlayerbotAIConfig.contactDistance * sPlayerbotAIConfig.contactDistance)
+            {
+                m_hasLastMoveDest = false;
+            }
+        }
+
+        if (m_hasLastMoveDest)
+        {
+            float dx = m_lastMoveDestX - x;
+            float dy = m_lastMoveDestY - y;
+            float dz = m_lastMoveDestZ - z;
+            if (dx * dx + dy * dy + dz * dz <=
+                    sPlayerbotAIConfig.contactDistance * sPlayerbotAIConfig.contactDistance)
+            {
+                return true;
+            }
+        }
+
+
+        // MotionMaster::Mutate() PUSHes a generator; it does not replace the one on top.
+        // Every MovePoint() therefore leaves its predecessor on the stack, interrupted but
+        // alive. When the new one-shot PointMovementGenerator reaches its target and pops,
+        // the previous destination is revealed and the bot runs back to it -- which looks
+        // like "returning to a cached point" and never settles while following a mover.
+        // Clear the whole stack first so exactly one destination is ever pending.
+        mm.Clear(false, true);
+
         mm.MovePoint(mapId, x, y, z, generatePath);
+
+        m_hasLastMoveDest = true;
+        m_lastMoveDestX = x;
+        m_lastMoveDestY = y;
+        m_lastMoveDestZ = z;
 
         AI_VALUE(LastMovement&, "last movement").Set(x, y, z, bot->GetOrientation());
         return true;
     }
 
+    // Close enough to count as arrived: forget the pending destination, otherwise a later
+    // MoveTo to a nearby-but-different point would be suppressed by the stale record.
+    m_hasLastMoveDest = false;
     return false;
 }
 
@@ -130,29 +191,26 @@ bool MovementAction::MoveTo(Unit* target, float distance)
 
 float MovementAction::GetFollowAngle()
 {
-    Player* master = GetMaster();
-    Group* group = master ? master->GetGroup() : bot->GetGroup();
-    if (!group)
-    {
-        return 0.0f;
-    }
+    // Each bot takes a bearing derived from its OWN guid, never from the group roster.
+    //
+    // Anything that reads the roster is unstable here, in two separate ways:
+    //  - list order flips (nearest friendly players alternated between {911,10,} and
+    //    {912,10,} thousands of times in one session), and
+    //  - the roster itself flickers (Tall kept dropping out, leaving {10,} alone 541
+    //    times), so both "which index am I" and "how many of us are there" changed
+    //    underneath a bot that had not moved.
+    //
+    // Dividing by the member count was the subtler half of that: with Tall present Round
+    // sat at 180 deg, with Tall gone Round sat at 0 deg, so Round paced between two
+    // bearings while Tall -- whose slot happened to land on the same angle either way --
+    // looked perfectly calm. That is exactly the "only one bot runs around" symptom.
+    //
+    // A fixed fan of slots keyed on the bot's own guid cannot move unless the bot does.
+    // Bots added in sequence get consecutive guids, hence consecutive slots.
+    const uint32 FOLLOW_SLOT_COUNT = 8;
+    uint32 slot = bot->GetObjectGuid().GetCounter() % FOLLOW_SLOT_COUNT;
 
-    int index = 1;
-    for (GroupReference *ref = group->GetFirstMember(); ref; ref = ref->next())
-    {
-        if ( ref->getSource() == master)
-        {
-            continue;
-        }
-
-        if ( ref->getSource() == bot)
-        {
-            return 2 * M_PI / (group->GetMembersCount() -1) * index;
-        }
-
-        index++;
-    }
-    return 0;
+    return 2 * M_PI / FOLLOW_SLOT_COUNT * slot;
 }
 
 bool MovementAction::IsMovingAllowed(Unit* target)
@@ -330,7 +388,12 @@ bool FleeAction::Execute(Event event)
 
 bool FleeAction::isUseful()
 {
-    return AI_VALUE(uint8, "attacker count") > 0 &&
+    // Only run away when actually hurt. The old check fired purely on distance,
+    // so any strategy that attaches "flee" to "enemy too close for spell" made
+    // the bot flee from a mob that had merely stepped close - at full health,
+    // over and over, each flight interrupting whatever it was casting.
+    return AI_VALUE2(uint8, "health", "self target") <= sPlayerbotAIConfig.lowHealth &&
+            AI_VALUE(uint8, "attacker count") > 0 &&
             AI_VALUE2(float, "distance", "current target") <= sPlayerbotAIConfig.shootDistance;
 }
 

@@ -48,6 +48,11 @@ class PointMovementGenerator : public IntentMovementGenerator
 
         MovementGeneratorType GetMovementGeneratorType() const override { return POINT_MOTION_TYPE; }
 
+        /// Where this generator is headed. Lets a caller that keeps re-issuing the same
+        /// destination notice it is already on its way and leave the running leg alone --
+        /// re-initializing restarts it from standstill.
+        Motion::Vector3 const& GetDestination() const { return m_dest; }
+
     protected:
         Motion::MoveIntent Intent(Unit& owner, Motion::MoveStatus const& status,
                                   uint32 diff) override;

@@ -35,5 +35,10 @@ bool StayAction::Execute(Event event)
 
 bool StayAction::isUseful()
 {
-    return !AI_VALUE2(bool, "moving", "self target");
+    // Deliberately true while moving. "Stay" is an order to hold position, so a bot that
+    // has already been sent somewhere has to be able to stop -- gating this on "not
+    // moving" meant the bot could never stop once anything had set it in motion: stay
+    // went useless, follow kept pulling, and it paced back and forth indefinitely.
+    // Stay() itself is a no-op when there is nothing to stop.
+    return true;
 }
