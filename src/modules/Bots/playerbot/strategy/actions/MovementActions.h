@@ -39,6 +39,17 @@ namespace ai
         float m_lastMoveDestX = 0.0f;
         float m_lastMoveDestY = 0.0f;
         float m_lastMoveDestZ = 0.0f;
+
+        /// Where the bot stood when that leg was issued, and when it was issued.
+        /// A leg that stops making progress never pops its PointMovementGenerator:
+        /// the destination is blocked, or the bot cannot quite reach it. The stale
+        /// generator keeps the spline "active", so Player::isMoving() stays true
+        /// while the bot is visibly standing still -- and the core refuses to
+        /// advance an autorepeat shot for a moving caster. The record below lets
+        /// MoveTo() notice the leg has stalled and drop it.
+        float m_legFromX = 0.0f;
+        float m_legFromY = 0.0f;
+        time_t m_legIssuedAt = 0;
     };
 
     class FleeAction : public MovementAction
