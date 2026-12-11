@@ -516,6 +516,90 @@ namespace
         byQuest[questId] = now;
         return false;
     }
+
+    struct PendingChoice
+    {
+        uint32 questId;
+        uint8 count;
+        ObjectGuid giver;
+        time_t at;
+    };
+
+    map<uint64, PendingChoice>& PendingChoices()
+    {
+        static map<uint64, PendingChoice> pending;
+        return pending;
+    }
+}
+
+namespace ai
+{
+    bool HandleRewardChoiceReply(Player* bot, uint32 choice, Player* master)
+    {
+        if (!bot || !master)
+        {
+            return false;
+        }
+
+        PlayerbotAI* ai = bot->GetPlayerbotAI();
+        if (!ai || master != ai->GetMaster())
+        {
+            return false;
+        }
+
+        uint64 key = bot->GetObjectGuid().GetRawValue();
+        map<uint64, PendingChoice>& pending = PendingChoices();
+        map<uint64, PendingChoice>::iterator found = pending.find(key);
+        if (found == pending.end())
+        {
+            return false;
+        }
+
+        PendingChoice state = found->second;
+        pending.erase(found);
+
+        if (time(NULL) - state.at > 180)
+        {
+            ai->TellMaster("Reward choice expired; talk to the quest giver again.");
+            return true;
+        }
+
+        Quest const* quest = sObjectMgr.GetQuestTemplate(state.questId);
+        if (!quest || choice < 1 || choice > state.count ||
+            bot->GetQuestStatus(state.questId) != QUEST_STATUS_COMPLETE)
+        {
+            ai->TellMaster("Invalid reward choice; talk to the quest giver again.");
+            return true;
+        }
+
+        Object* giver = ai->GetUnit(state.giver);
+        if (!giver)
+        {
+            giver = ai->GetGameObject(state.giver);
+        }
+        if (!giver)
+        {
+            ai->TellMaster("Cannot reach the quest giver; move closer and try again.");
+            return true;
+        }
+
+        uint32 index = choice - 1;
+        if (!bot->CanRewardQuest(quest, index, false))
+        {
+            ai->TellMaster("Unable to turn in that reward.");
+            return true;
+        }
+
+        bot->RewardQuest(quest, index, giver, false);
+
+        ostringstream out;
+        ItemPrototype const* item = sObjectMgr.GetItemPrototype(quest->RewChoiceItemId[index]);
+        out << "[RewardAuto] Pick #" << choice << " "
+            << (item ? ai->GetChatHelper()->formatItem(item) : "reward")
+            << " -> completed " << ai->GetChatHelper()->formatQuest(quest);
+        ai->TellMaster(out);
+        return true;
+    }
 }
 
 void TalkToQuestGiverAction::ProcessQuest(Quest const* quest, WorldObject* questGiver)
@@ -563,7 +647,7 @@ void TalkToQuestGiverAction::TurnInQuest(Quest const* quest, WorldObject* questG
     }
     else {
     {
-        AskToSelectReward(quest, out);
+        AskToSelectReward(quest, questGiver, out);
     }
     }
 }
@@ -597,7 +681,7 @@ void TalkToQuestGiverAction::RewardSingleItem(Quest const* quest, WorldObject* q
     }
 }
 
-void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream& out)
+void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, WorldObject* questGiver, ostringstream& out)
 {
     uint8 count = quest->GetRewChoiceItemsCount();
     uint8 cls = bot->getClass();
@@ -699,7 +783,7 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
     }
 
     ostringstream detail;
-    detail << "[RewardTest] Candidates:";
+    detail << "[RewardAuto] Candidates:";
     for (size_t i = 0; i < candidates.size(); ++i)
     {
         detail << " " << (int)candidates[i].index + 1 << ":" << chat->formatItem(candidates[i].proto)
@@ -725,9 +809,19 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
 
     if (chosen < 0)
     {
+        // Remember the pending choice: a bare master whisper containing the
+        // number will complete the turn-in via HandleRewardChoiceReply().
+        PendingChoice state;
+        state.questId = quest->GetQuestId();
+        state.count = count;
+        state.giver = questGiver ? questGiver->GetObjectGuid() : ObjectGuid();
+        state.at = time(NULL);
+        PendingChoices()[guid] = state;
+
         ostringstream ask;
-        ask << "[RewardTest] " << chat->formatQuest(quest)
-            << " cannot decide. Choose reward (reply with number; test build will NOT claim yet):";
+        ask << "[RewardAuto] " << chat->formatQuest(quest)
+            << " cannot decide. Reply with a number (1-" << (int)count
+            << ") within 3 minutes to claim the reward:";
         ai->TellMaster(ask);
 
         ostringstream list;
@@ -745,19 +839,38 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
             list << (int)i + 1 << ":" << chat->formatItem(proto);
         }
         ai->TellMaster(list);
+        out << "Reward pending";
     }
     else
     {
-        int shownScore = chosenByDefault ? candidates[chosen].defaultScore : candidates[chosen].score;
-        ostringstream pick;
-        pick << "[RewardTest] " << chat->formatQuest(quest)
-             << " spec " << TabName(cls, hasCurrentSpec ? bestTab : -1)
-             << " (" << RoleName(hasCurrentSpec ? currentRole : defaultRole)
-             << ") -> PICK " << chat->formatItem(candidates[chosen].proto)
-             << " [score " << shownScore << ", by " << chosenBy
-             << "; test build: no claim]";
-        ai->TellMaster(pick);
-    }
+        PendingChoices().erase(guid);
 
-    out << "Reward pending";
+        uint32 index = candidates[chosen].index;
+        ItemPrototype const* item = candidates[chosen].proto;
+        int shownScore = chosenByDefault ? candidates[chosen].defaultScore : candidates[chosen].score;
+
+        if (bot->CanRewardQuest(quest, index, false))
+        {
+            bot->RewardQuest(quest, index, questGiver, false);
+
+            ostringstream pick;
+            pick << "[RewardAuto] " << chat->formatQuest(quest)
+                 << " picked " << chat->formatItem(item)
+                 << " [score " << shownScore << ", by " << chosenBy
+                 << "; spec " << TabName(cls, hasCurrentSpec ? bestTab : -1)
+                 << "/" << RoleName(hasCurrentSpec ? currentRole : defaultRole)
+                 << "] -> rewarded and completed";
+            ai->TellMaster(pick);
+            out << "Completed";
+        }
+        else
+        {
+            ostringstream fail;
+            fail << "[RewardAuto] " << chat->formatQuest(quest)
+                 << " picked " << chat->formatItem(item)
+                 << " but cannot turn in (check quest/inventory state)";
+            ai->TellMaster(fail);
+            out << "|cffff0000Unable to turn in|r";
+        }
+    }
 }
