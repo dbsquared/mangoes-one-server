@@ -101,6 +101,8 @@ namespace
         }
     }
 
+    bool ClassCanWearArmor(uint8 cls, uint32 subClass);
+
     bool RewardIsUsable(Player* bot, ItemPrototype const* proto)
     {
         if (!proto)
@@ -132,7 +134,91 @@ namespace
             return true;
         }
 
+        if (proto->Class == ITEM_CLASS_ARMOR &&
+            !ClassCanWearArmor(bot->getClass(), proto->SubClass))
+        {
+            return false;
+        }
+
         return bot->CanUseItem(proto) == EQUIP_ERR_OK;
+    }
+
+    // Armor type is a strong class signal even when two rewards have no
+    // stat modifiers at all (e.g. low-level leather vs cloth bracers).
+    int ArmorSubClassScore(uint8 cls, uint32 subClass)
+    {
+        int preferred = 0;
+        switch (cls)
+        {
+        case CLASS_WARRIOR:
+        case CLASS_PALADIN:
+            preferred = ITEM_SUBCLASS_ARMOR_PLATE;
+            break;
+        case CLASS_HUNTER:
+        case CLASS_SHAMAN:
+            preferred = ITEM_SUBCLASS_ARMOR_MAIL;
+            break;
+        case CLASS_ROGUE:
+        case CLASS_DRUID:
+            preferred = ITEM_SUBCLASS_ARMOR_LEATHER;
+            break;
+        case CLASS_PRIEST:
+        case CLASS_MAGE:
+        case CLASS_WARLOCK:
+            preferred = ITEM_SUBCLASS_ARMOR_CLOTH;
+            break;
+        default:
+            return 0;
+        }
+
+        if ((int)subClass == preferred)
+        {
+            return 10;
+        }
+        if ((int)subClass == preferred - 1)
+        {
+            return 3;
+        }
+        return 0;
+    }
+
+    // Player::CanUseItem() does not check armor proficiency, so a caster
+    // would otherwise be offered leather/mail rewards it cannot really wear.
+    bool ClassCanWearArmor(uint8 cls, uint32 subClass)
+    {
+        if (subClass == ITEM_SUBCLASS_ARMOR_SHIELD)
+        {
+            return cls == CLASS_WARRIOR || cls == CLASS_PALADIN || cls == CLASS_SHAMAN;
+        }
+        if (subClass < ITEM_SUBCLASS_ARMOR_CLOTH || subClass > ITEM_SUBCLASS_ARMOR_PLATE)
+        {
+            return true;
+        }
+
+        int maxType = 0;
+        switch (cls)
+        {
+        case CLASS_WARRIOR:
+        case CLASS_PALADIN:
+            maxType = ITEM_SUBCLASS_ARMOR_PLATE;
+            break;
+        case CLASS_HUNTER:
+        case CLASS_SHAMAN:
+            maxType = ITEM_SUBCLASS_ARMOR_MAIL;
+            break;
+        case CLASS_ROGUE:
+        case CLASS_DRUID:
+            maxType = ITEM_SUBCLASS_ARMOR_LEATHER;
+            break;
+        case CLASS_PRIEST:
+        case CLASS_MAGE:
+        case CLASS_WARLOCK:
+            maxType = ITEM_SUBCLASS_ARMOR_CLOTH;
+            break;
+        default:
+            return true;
+        }
+        return (int)subClass <= maxType;
     }
 
     int StatWeight(uint32 mod, RewardRole role)
@@ -249,7 +335,7 @@ namespace
         return 0;
     }
 
-    int ScoreReward(ItemPrototype const* proto, RewardRole role)
+    int ScoreReward(ItemPrototype const* proto, uint8 cls, RewardRole role)
     {
         if (!proto)
         {
@@ -266,8 +352,23 @@ namespace
             }
         }
 
-        // Weapon damage only matters for physical roles; armor is mainly a
-        // tank concern. Both are small tie-breakers, not primary criteria.
+        // Armor value is the primary signal for otherwise-statless armor
+        // rewards: when the bot can wear both, the higher-armor one wins.
+        // The class armor-type bonus is only a small tie-breaker.
+        if (proto->Class == ITEM_CLASS_ARMOR)
+        {
+            score += ArmorSubClassScore(cls, proto->SubClass);
+            if (role == REWARD_ROLE_TANK || role == REWARD_ROLE_MELEE_DPS)
+            {
+                score += (int)proto->Armor * 2;
+            }
+            else
+            {
+                score += (int)proto->Armor;
+            }
+        }
+
+        // Weapon damage only matters for physical roles.
         if (proto->Class == ITEM_CLASS_WEAPON && proto->Delay > 0)
         {
             float dps = (proto->Damage[0].DamageMin + proto->Damage[0].DamageMax) *
@@ -280,10 +381,6 @@ namespace
             {
                 score += (int)(dps * 1.0f);
             }
-        }
-        else if (role == REWARD_ROLE_TANK)
-        {
-            score += (int)(proto->Armor / 5);
         }
 
         return score;
@@ -546,8 +643,8 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
         candidate.index = i;
         candidate.proto = proto;
         candidate.usable = RewardIsUsable(bot, proto);
-        candidate.score = candidate.usable ? ScoreReward(proto, hasCurrentSpec ? currentRole : defaultRole) : 0;
-        candidate.defaultScore = candidate.usable ? ScoreReward(proto, defaultRole) : 0;
+        candidate.score = candidate.usable ? ScoreReward(proto, cls, hasCurrentSpec ? currentRole : defaultRole) : 0;
+        candidate.defaultScore = candidate.usable ? ScoreReward(proto, cls, defaultRole) : 0;
         candidates.push_back(candidate);
     }
 
@@ -567,7 +664,7 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
             continue;
         }
 
-        int score = ScoreReward(candidates[i].proto, hasCurrentSpec ? currentRole : defaultRole);
+        int score = ScoreReward(candidates[i].proto, cls, hasCurrentSpec ? currentRole : defaultRole);
         candidates[i].score = score;
         if (score > currentBest)
         {
@@ -580,7 +677,7 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
             currentTie = true;
         }
 
-        int defScore = ScoreReward(candidates[i].proto, defaultRole);
+        int defScore = ScoreReward(candidates[i].proto, cls, defaultRole);
         candidates[i].defaultScore = defScore;
         if (defScore > defaultBest)
         {
