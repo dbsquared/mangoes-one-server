@@ -163,6 +163,15 @@ public:
     void WaitForSpellCast(Spell *spell);
     bool PlaySound(uint32 emote);
 
+    /// Whispers the master when the quiver is nearly or completely empty.
+    /// Bots receive one batch of ammo at creation and never resupply, so this
+    /// is the only signal the master gets before the bot stops shooting.
+    void CheckAmmoWarning();
+
+    /// Selects ammo of the given subclass that is already in the bags and
+    /// returns the entry it picked, or 0 when the bot owns none.
+    uint32 SelectAmmoFromBags(uint32 subClass);
+
     virtual bool CanCastSpell(string name, Unit* target);
     virtual bool CastSpell(string name, Unit* target);
     virtual bool HasAura(string spellName, Unit* player);
@@ -209,5 +218,10 @@ protected:
     PlayerbotSecurity security;
     map<string, time_t> whispers;
     pair<ChatMsg, time_t> currentChat;
+
+    // Edge triggered so a bot that is dry does not whisper every tick.
+    bool ammoLowWarned;
+    bool ammoOutWarned;
+    time_t ammoCheckTime;
 };
 

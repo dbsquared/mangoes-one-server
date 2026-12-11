@@ -110,7 +110,15 @@ bool AttackAction::Attack(Unit* target)
         }
     }
 
-    bot->Attack(target, true);
+    // Only a bot that can actually swing should start a melee autoattack.
+    // A hunter (or any other ranged bot) used to open one from 20+ yards away:
+    // that sends SMSG_ATTACKSTART, sets UNIT_STAT_MELEE_ATTACKING and makes the
+    // client flip to the melee weapon model while the bot is really shooting --
+    // the "it just keeps swapping weapons" symptom. Melee bots are unaffected
+    // (IsRanged() is false for them), and a ranged bot that really is within
+    // melee reach still gets its melee attack.
+    bool melee = !ai->IsRanged(bot) || bot->GetDistance(target) <= ATTACK_DISTANCE;
+    bot->Attack(target, melee);
     ai->ChangeEngine(BOT_STATE_COMBAT);
     return true;
 }

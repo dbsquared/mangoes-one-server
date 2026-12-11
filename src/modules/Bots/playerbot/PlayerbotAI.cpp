@@ -7,6 +7,8 @@
 #include "../botpch.h"
 #include "PlayerbotMgr.h"
 #include "playerbot.h"
+#include "Bag.h"
+#include <map>
 
 #include "AiFactory.h"
 
@@ -95,6 +97,10 @@ PlayerbotAI::PlayerbotAI() : PlayerbotAIBase(), bot(NULL), aiObjectContext(NULL)
     {
         engines[i] = NULL;
     }
+
+    ammoLowWarned = false;
+    ammoOutWarned = false;
+    ammoCheckTime = 0;
 }
 
 /**
@@ -105,6 +111,9 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
     PlayerbotAIBase(), chatHelper(this), chatFilter(this), security(bot), master(NULL)
 {
     this->bot = bot;
+    ammoLowWarned = false;
+    ammoOutWarned = false;
+    ammoCheckTime = 0;
 
     accountId = sObjectMgr.GetPlayerAccountIdByGUID(bot->GetObjectGuid());
 
@@ -201,7 +210,150 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed)
     masterIncomingPacketHandlers.Handle(helper);
     masterOutgoingPacketHandlers.Handle(helper);
 
+    // A one-shot point leg that stops making progress never reaches its point
+    // and never pops: the destination is blocked, or it is a fraction of a yard
+    // away that the bot cannot close. The stale generator keeps the spline
+    // "active", so Player::isMoving() reports true while the bot stands still --
+    // and the core refuses to advance an autorepeat shot for a moving caster.
+    // Drop such a leg: two seconds without any displacement means it is stuck.
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+    {
+        static std::map<uint64, float> legX;
+        static std::map<uint64, float> legY;
+        static std::map<uint64, time_t> legAt;
+        uint64 legGuid = bot->GetObjectGuid().GetRawValue();
+        float legPosX = bot->GetPositionX();
+        float legPosY = bot->GetPositionY();
+        bool legStill = legX.count(legGuid) != 0 &&
+                fabs(legPosX - legX[legGuid]) < 0.05f &&
+                fabs(legPosY - legY[legGuid]) < 0.05f;
+        if (!legStill)
+        {
+            legX[legGuid] = legPosX;
+            legY[legGuid] = legPosY;
+            legAt[legGuid] = time(0);
+        }
+        else if (legAt[legGuid] && time(0) - legAt[legGuid] >= 2)
+        {
+            // Clear() with all=true leaves the generator stack EMPTY, and
+            // MotionMaster::UpdateMotion() asserts !empty() -- doing only that
+            // aborts the whole server. Push the static idle generator back, the
+            // same sequence MotionMaster::Initialize() uses.
+            MotionMaster* motion = bot->GetMotionMaster();
+            motion->Clear(false, true);
+            motion->MoveIdle();
+            bot->StopMoving(true);
+            legAt[legGuid] = time(0);
+        }
+    }
+    CheckAmmoWarning();
+
     DoNextAction();
+}
+
+
+namespace
+{
+    bool IsMatchingAmmo(Item* item, uint32 subClass)
+    {
+        if (!item) return false;
+        ItemPrototype const* proto = item->GetProto();
+        return proto && proto->Class == ITEM_CLASS_PROJECTILE && proto->SubClass == subClass;
+    }
+
+    bool TrySelectAmmo(Player* bot, Item* item, uint32 subClass)
+    {
+        if (!IsMatchingAmmo(item, subClass)) return false;
+        uint32 entry = item->GetProto()->ItemId;
+        if (bot->CanUseAmmo(entry) != EQUIP_ERR_OK) return false;
+        bot->SetAmmo(entry);
+        return true;
+    }
+}
+
+uint32 PlayerbotAI::SelectAmmoFromBags(uint32 subClass)
+{
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    {
+        if (TrySelectAmmo(bot, bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot), subClass))
+        {
+            return bot->GetUInt32Value(PLAYER_AMMO_ID);
+        }
+    }
+
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Item* container = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+        if (!container || container->GetProto()->Class != ITEM_CLASS_CONTAINER) continue;
+        Bag* bag = (Bag*)container;
+        for (uint8 slot = 0; slot < bag->GetBagSize(); ++slot)
+        {
+            if (TrySelectAmmo(bot, bag->GetItemByPos(slot), subClass))
+            {
+                return bot->GetUInt32Value(PLAYER_AMMO_ID);
+            }
+        }
+    }
+    return 0;
+}
+
+void PlayerbotAI::CheckAmmoWarning()
+{
+    static const uint32 AMMO_LOW_WATERMARK = 100;
+    if (!bot) return;
+    if (time(0) == ammoCheckTime) return;
+    ammoCheckTime = time(0);
+
+    Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (!ranged)
+    {
+        ammoLowWarned = false;
+        ammoOutWarned = false;
+        return;
+    }
+
+    uint32 subClass = 0;
+    switch (ranged->GetProto()->SubClass)
+    {
+        case ITEM_SUBCLASS_WEAPON_BOW:
+        case ITEM_SUBCLASS_WEAPON_CROSSBOW: subClass = ITEM_SUBCLASS_ARROW; break;
+        case ITEM_SUBCLASS_WEAPON_GUN: subClass = ITEM_SUBCLASS_BULLET; break;
+        default:
+            ammoLowWarned = false;
+            ammoOutWarned = false;
+            return;
+    }
+
+    uint32 ammoId = bot->GetUInt32Value(PLAYER_AMMO_ID);
+    if (!ammoId) ammoId = SelectAmmoFromBags(subClass);
+    uint32 count = ammoId ? bot->GetItemCount(ammoId) : 0;
+
+    if (!ammoId || count == 0)
+    {
+        if (!ammoOutWarned)
+        {
+            ammoOutWarned = true;
+            TellMaster("I am out of ammo and cannot shoot - please trade me arrows or bullets.");
+            sLog.outDetail("playerbot: %s is out of ammo", bot->GetName());
+        }
+        return;
+    }
+
+    ammoOutWarned = false;
+    if (count > AMMO_LOW_WATERMARK)
+    {
+        ammoLowWarned = false;
+        return;
+    }
+
+    if (!ammoLowWarned)
+    {
+        ammoLowWarned = true;
+        ostringstream out;
+        out << "I am down to " << count << " pieces of ammo - please trade me more before I run dry.";
+        TellMaster(out);
+        sLog.outDetail("playerbot: %s is low on ammo (%u left)", bot->GetName(), count);
+    }
 }
 
 /**

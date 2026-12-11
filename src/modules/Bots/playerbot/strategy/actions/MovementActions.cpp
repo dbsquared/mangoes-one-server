@@ -124,6 +124,29 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z)
             if (dx * dx + dy * dy + dz * dz <=
                     sPlayerbotAIConfig.contactDistance * sPlayerbotAIConfig.contactDistance)
             {
+                // Same leg as before. If the bot has not moved at all since we
+                // issued it, that leg is stuck: the PointMovementGenerator will
+                // never reach its point and never pop, so the spline keeps the
+                // movement flag set and the bot is treated as moving although it
+                // is standing in place. Drop the dead generator and stop, so the
+                // bot's real state (standing) matches what the core sees.
+                if (m_legIssuedAt && time(0) - m_legIssuedAt >= 2)
+                {
+                    float pdx = bot->GetPositionX() - m_legFromX;
+                    float pdy = bot->GetPositionY() - m_legFromY;
+                    if (pdx * pdx + pdy * pdy <=
+                            sPlayerbotAIConfig.contactDistance * sPlayerbotAIConfig.contactDistance)
+                    {
+                        // Clear(all=true) empties the generator stack and
+                        // MotionMaster::UpdateMotion() asserts !empty(); push the
+                        // static idle generator back, exactly as Initialize() does.
+                        mm.Clear(false, true);
+                        mm.MoveIdle();
+                        bot->StopMoving(true);
+                        m_legIssuedAt = time(0);
+                        return false;
+                    }
+                }
                 return true;
             }
         }
@@ -136,6 +159,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z)
         // like "returning to a cached point" and never settles while following a mover.
         // Clear the whole stack first so exactly one destination is ever pending.
         mm.Clear(false, true);
+        mm.MoveIdle();
 
         mm.MovePoint(mapId, x, y, z, generatePath);
 
@@ -143,6 +167,9 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z)
         m_lastMoveDestX = x;
         m_lastMoveDestY = y;
         m_lastMoveDestZ = z;
+        m_legFromX = bot->GetPositionX();
+        m_legFromY = bot->GetPositionY();
+        m_legIssuedAt = time(0);
 
         AI_VALUE(LastMovement&, "last movement").Set(x, y, z, bot->GetOrientation());
         return true;
@@ -151,6 +178,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z)
     // Close enough to count as arrived: forget the pending destination, otherwise a later
     // MoveTo to a nearby-but-different point would be suppressed by the stale record.
     m_hasLastMoveDest = false;
+    m_legIssuedAt = 0;
     return false;
 }
 
