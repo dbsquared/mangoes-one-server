@@ -1,10 +1,424 @@
 #include <sstream>
+#include <ctime>
 #include "botpch.h"
 #include "../../playerbot.h"
+#include "../../AiFactory.h"
 #include "TalkToQuestGiverAction.h"
 
 
 using namespace ai;
+
+namespace
+{
+    // Reward-selection roles. A talent tab is mapped to one of these; the
+    // class default is used when the bot has no clear main tab or when the
+    // current-tab scoring cannot separate the candidates.
+    enum RewardRole
+    {
+        REWARD_ROLE_TANK = 0,
+        REWARD_ROLE_HEAL,
+        REWARD_ROLE_MELEE_DPS,
+        REWARD_ROLE_CASTER_DPS
+    };
+
+    struct RewardCandidate
+    {
+        uint8 index;
+        ItemPrototype const* proto;
+        bool usable;
+        int score;
+    };
+
+    // Same class-weapon table as PlayerbotFactory::CanEquipWeapon. Weapon
+    // skill is deliberately ignored here: a bot may simply not have trained
+    // that weapon yet, so only the class weapon list is authoritative.
+    bool ClassSupportsWeapon(uint8 cls, uint32 subClass)
+    {
+        switch (cls)
+        {
+        case CLASS_PRIEST:
+            return subClass == ITEM_SUBCLASS_WEAPON_STAFF ||
+                   subClass == ITEM_SUBCLASS_WEAPON_WAND ||
+                   subClass == ITEM_SUBCLASS_WEAPON_MACE;
+        case CLASS_MAGE:
+        case CLASS_WARLOCK:
+            return subClass == ITEM_SUBCLASS_WEAPON_STAFF ||
+                   subClass == ITEM_SUBCLASS_WEAPON_WAND ||
+                   subClass == ITEM_SUBCLASS_WEAPON_DAGGER ||
+                   subClass == ITEM_SUBCLASS_WEAPON_SWORD;
+        case CLASS_WARRIOR:
+            return subClass == ITEM_SUBCLASS_WEAPON_MACE2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_AXE ||
+                   subClass == ITEM_SUBCLASS_WEAPON_POLEARM ||
+                   subClass == ITEM_SUBCLASS_WEAPON_SWORD2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_MACE ||
+                   subClass == ITEM_SUBCLASS_WEAPON_SWORD ||
+                   subClass == ITEM_SUBCLASS_WEAPON_GUN ||
+                   subClass == ITEM_SUBCLASS_WEAPON_CROSSBOW ||
+                   subClass == ITEM_SUBCLASS_WEAPON_BOW ||
+                   subClass == ITEM_SUBCLASS_WEAPON_THROWN;
+        case CLASS_PALADIN:
+            return subClass == ITEM_SUBCLASS_WEAPON_MACE2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_SWORD2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_MACE ||
+                   subClass == ITEM_SUBCLASS_WEAPON_AXE2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_SWORD;
+        case CLASS_SHAMAN:
+            return subClass == ITEM_SUBCLASS_WEAPON_MACE ||
+                   subClass == ITEM_SUBCLASS_WEAPON_AXE ||
+                   subClass == ITEM_SUBCLASS_WEAPON_FIST ||
+                   subClass == ITEM_SUBCLASS_WEAPON_MACE2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_AXE2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_DAGGER ||
+                   subClass == ITEM_SUBCLASS_WEAPON_STAFF;
+        case CLASS_DRUID:
+            return subClass == ITEM_SUBCLASS_WEAPON_MACE ||
+                   subClass == ITEM_SUBCLASS_WEAPON_MACE2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_DAGGER ||
+                   subClass == ITEM_SUBCLASS_WEAPON_STAFF;
+        case CLASS_HUNTER:
+            return subClass == ITEM_SUBCLASS_WEAPON_AXE2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_AXE ||
+                   subClass == ITEM_SUBCLASS_WEAPON_SWORD2 ||
+                   subClass == ITEM_SUBCLASS_WEAPON_POLEARM ||
+                   subClass == ITEM_SUBCLASS_WEAPON_FIST ||
+                   subClass == ITEM_SUBCLASS_WEAPON_GUN ||
+                   subClass == ITEM_SUBCLASS_WEAPON_CROSSBOW ||
+                   subClass == ITEM_SUBCLASS_WEAPON_STAFF ||
+                   subClass == ITEM_SUBCLASS_WEAPON_BOW;
+        case CLASS_ROGUE:
+            return subClass == ITEM_SUBCLASS_WEAPON_DAGGER ||
+                   subClass == ITEM_SUBCLASS_WEAPON_SWORD ||
+                   subClass == ITEM_SUBCLASS_WEAPON_FIST ||
+                   subClass == ITEM_SUBCLASS_WEAPON_MACE ||
+                   subClass == ITEM_SUBCLASS_WEAPON_GUN ||
+                   subClass == ITEM_SUBCLASS_WEAPON_CROSSBOW ||
+                   subClass == ITEM_SUBCLASS_WEAPON_BOW ||
+                   subClass == ITEM_SUBCLASS_WEAPON_THROWN;
+        default:
+            return true;
+        }
+    }
+
+    bool RewardIsUsable(Player* bot, ItemPrototype const* proto)
+    {
+        if (!proto)
+        {
+            return false;
+        }
+
+        if (proto->Class == ITEM_CLASS_WEAPON)
+        {
+            // Class/race/level still matter, but weapon skill does not.
+            if ((proto->AllowableClass & bot->getClassMask()) == 0 ||
+                (proto->AllowableRace & bot->getRaceMask()) == 0)
+            {
+                return false;
+            }
+            if (bot->getLevel() < proto->RequiredLevel)
+            {
+                return false;
+            }
+            return ClassSupportsWeapon(bot->getClass(), proto->SubClass);
+        }
+
+        // Consumables, bags and similar non-equipment rewards cannot be
+        // "worn", but they are still usable. Keep them as zero-score
+        // candidates so a quest offering only such items does not force a
+        // master query every time.
+        if (proto->InventoryType == INVTYPE_NON_EQUIP)
+        {
+            return true;
+        }
+
+        return bot->CanUseItem(proto) == EQUIP_ERR_OK;
+    }
+
+    int StatWeight(uint32 mod, RewardRole role)
+    {
+        switch (role)
+        {
+        case REWARD_ROLE_TANK:
+            switch (mod)
+            {
+            case ITEM_MOD_STAMINA:
+            case ITEM_MOD_HEALTH:
+            case ITEM_MOD_DEFENSE_SKILL_RATING:
+                return 10;
+            case ITEM_MOD_DODGE_RATING:
+            case ITEM_MOD_PARRY_RATING:
+                return 8;
+            case ITEM_MOD_BLOCK_RATING:
+                return 6;
+            case ITEM_MOD_STRENGTH:
+                return 5;
+            case ITEM_MOD_AGILITY:
+            case ITEM_MOD_EXPERTISE_RATING:
+                return 4;
+            case ITEM_MOD_HIT_RATING:
+            case ITEM_MOD_HIT_MELEE_RATING:
+            case ITEM_MOD_HIT_RANGED_RATING:
+                return 3;
+            case ITEM_MOD_INTELLECT:
+            case ITEM_MOD_SPIRIT:
+            case ITEM_MOD_MANA:
+            case ITEM_MOD_RESILIENCE_RATING:
+            case ITEM_MOD_CRIT_RATING:
+            case ITEM_MOD_CRIT_MELEE_RATING:
+            case ITEM_MOD_CRIT_RANGED_RATING:
+            case ITEM_MOD_HASTE_RATING:
+            case ITEM_MOD_HASTE_MELEE_RATING:
+            case ITEM_MOD_HASTE_RANGED_RATING:
+                return 2;
+            default:
+                return 0;
+            }
+        case REWARD_ROLE_HEAL:
+            switch (mod)
+            {
+            case ITEM_MOD_INTELLECT:
+                return 10;
+            case ITEM_MOD_SPIRIT:
+                return 8;
+            case ITEM_MOD_HASTE_SPELL_RATING:
+            case ITEM_MOD_HASTE_RATING:
+                return 7;
+            case ITEM_MOD_MANA:
+            case ITEM_MOD_HIT_SPELL_RATING:
+            case ITEM_MOD_HIT_RATING:
+            case ITEM_MOD_CRIT_SPELL_RATING:
+            case ITEM_MOD_CRIT_RATING:
+                return 6;
+            case ITEM_MOD_STAMINA:
+            case ITEM_MOD_HEALTH:
+                return 2;
+            default:
+                return 0;
+            }
+        case REWARD_ROLE_MELEE_DPS:
+            switch (mod)
+            {
+            case ITEM_MOD_AGILITY:
+                return 10;
+            case ITEM_MOD_STRENGTH:
+                return 8;
+            case ITEM_MOD_HIT_RATING:
+            case ITEM_MOD_HIT_MELEE_RATING:
+            case ITEM_MOD_HIT_RANGED_RATING:
+            case ITEM_MOD_CRIT_RATING:
+            case ITEM_MOD_CRIT_MELEE_RATING:
+            case ITEM_MOD_CRIT_RANGED_RATING:
+                return 7;
+            case ITEM_MOD_HASTE_RATING:
+            case ITEM_MOD_HASTE_MELEE_RATING:
+            case ITEM_MOD_HASTE_RANGED_RATING:
+            case ITEM_MOD_EXPERTISE_RATING:
+                return 6;
+            case ITEM_MOD_STAMINA:
+            case ITEM_MOD_HEALTH:
+                return 2;
+            case ITEM_MOD_INTELLECT:
+                return 1;
+            default:
+                return 0;
+            }
+        case REWARD_ROLE_CASTER_DPS:
+            switch (mod)
+            {
+            case ITEM_MOD_INTELLECT:
+                return 10;
+            case ITEM_MOD_HIT_SPELL_RATING:
+            case ITEM_MOD_HIT_RATING:
+            case ITEM_MOD_CRIT_SPELL_RATING:
+            case ITEM_MOD_CRIT_RATING:
+            case ITEM_MOD_HASTE_SPELL_RATING:
+            case ITEM_MOD_HASTE_RATING:
+                return 8;
+            case ITEM_MOD_SPIRIT:
+                return 6;
+            case ITEM_MOD_MANA:
+                return 5;
+            case ITEM_MOD_STAMINA:
+            case ITEM_MOD_HEALTH:
+                return 2;
+            default:
+                return 0;
+            }
+        }
+        return 0;
+    }
+
+    int ScoreReward(ItemPrototype const* proto, RewardRole role)
+    {
+        if (!proto)
+        {
+            return 0;
+        }
+
+        int score = 0;
+        for (uint32 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+        {
+            if (proto->ItemStat[i].ItemStatValue > 0)
+            {
+                score += StatWeight(proto->ItemStat[i].ItemStatType, role) *
+                         proto->ItemStat[i].ItemStatValue;
+            }
+        }
+
+        // Weapon damage only matters for physical roles; armor is mainly a
+        // tank concern. Both are small tie-breakers, not primary criteria.
+        if (proto->Class == ITEM_CLASS_WEAPON && proto->Delay > 0)
+        {
+            float dps = (proto->Damage[0].DamageMin + proto->Damage[0].DamageMax) *
+                        500.0f / proto->Delay;
+            if (role == REWARD_ROLE_MELEE_DPS)
+            {
+                score += (int)(dps * 3.0f);
+            }
+            else if (role == REWARD_ROLE_TANK)
+            {
+                score += (int)(dps * 1.0f);
+            }
+        }
+        else if (role == REWARD_ROLE_TANK)
+        {
+            score += (int)(proto->Armor / 5);
+        }
+
+        return score;
+    }
+
+    bool RoleForTab(uint8 cls, int tab, RewardRole& role)
+    {
+        switch (cls)
+        {
+        case CLASS_WARRIOR:
+            role = (tab == 2) ? REWARD_ROLE_TANK : REWARD_ROLE_MELEE_DPS;
+            return true;
+        case CLASS_PALADIN:
+            role = (tab == 1) ? REWARD_ROLE_TANK : REWARD_ROLE_MELEE_DPS;
+            return true;
+        case CLASS_PRIEST:
+            role = (tab == 2) ? REWARD_ROLE_CASTER_DPS : REWARD_ROLE_HEAL;
+            return true;
+        case CLASS_SHAMAN:
+            role = (tab == 0) ? REWARD_ROLE_CASTER_DPS :
+                   (tab == 2) ? REWARD_ROLE_HEAL : REWARD_ROLE_MELEE_DPS;
+            return true;
+        case CLASS_DRUID:
+            role = (tab == 0) ? REWARD_ROLE_CASTER_DPS :
+                   (tab == 2) ? REWARD_ROLE_HEAL : REWARD_ROLE_TANK;
+            return true;
+        case CLASS_MAGE:
+        case CLASS_WARLOCK:
+            role = REWARD_ROLE_CASTER_DPS;
+            return true;
+        case CLASS_HUNTER:
+        case CLASS_ROGUE:
+            role = REWARD_ROLE_MELEE_DPS;
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    RewardRole DefaultRoleForClass(uint8 cls)
+    {
+        switch (cls)
+        {
+        case CLASS_WARRIOR:
+        case CLASS_PALADIN:
+            return REWARD_ROLE_TANK;
+        case CLASS_PRIEST:
+            return REWARD_ROLE_HEAL;
+        case CLASS_MAGE:
+        case CLASS_WARLOCK:
+        case CLASS_DRUID:
+            return REWARD_ROLE_CASTER_DPS;
+        case CLASS_HUNTER:
+        case CLASS_ROGUE:
+        case CLASS_SHAMAN:
+        default:
+            return REWARD_ROLE_MELEE_DPS;
+        }
+    }
+
+    const char* RoleName(RewardRole role)
+    {
+        switch (role)
+        {
+        case REWARD_ROLE_TANK:       return "Tank";
+        case REWARD_ROLE_HEAL:       return "Healer";
+        case REWARD_ROLE_CASTER_DPS: return "Caster DPS";
+        default:                     return "Melee DPS";
+        }
+    }
+
+    const char* TabName(uint8 cls, int tab)
+    {
+        static const char* const names[][3] =
+        {
+            { "Arms",          "Fury",         "Protection"   }, // WARRIOR
+            { "Discipline",    "Holy",         "Shadow"       }, // PRIEST
+            { "Arcane",        "Fire",         "Frost"        }, // MAGE
+            { "Affliction",    "Demonology",   "Destruction"  }, // WARLOCK
+            { "Holy",          "Protection",   "Retribution"  }, // PALADIN
+            { "Elemental",     "Enhancement",  "Restoration"  }, // SHAMAN
+            { "Balance",       "Feral",        "Restoration"  }, // DRUID
+            { "Beast Mastery", "Marksmanship", "Survival"     }, // HUNTER
+            { "Assassination", "Combat",       "Subtlety"     }  // ROGUE
+        };
+
+        int row = -1;
+        switch (cls)
+        {
+        case CLASS_WARRIOR: row = 0; break;
+        case CLASS_PRIEST:  row = 1; break;
+        case CLASS_MAGE:    row = 2; break;
+        case CLASS_WARLOCK: row = 3; break;
+        case CLASS_PALADIN: row = 4; break;
+        case CLASS_SHAMAN:  row = 5; break;
+        case CLASS_DRUID:   row = 6; break;
+        case CLASS_HUNTER:  row = 7; break;
+        case CLASS_ROGUE:   row = 8; break;
+        }
+        if (row < 0 || tab < 0 || tab > 2)
+        {
+            return "unknown";
+        }
+        return names[row][tab];
+    }
+
+    // Avoid flooding the master with the same proposal if the turn-in
+    // trigger fires repeatedly while the quest stays unclaimed (test build).
+    bool RecentlyReported(uint64 guid, uint32 questId)
+    {
+        static map<uint64, map<uint32, time_t> > reports;
+        time_t now = time(NULL);
+        map<uint32, time_t>& byQuest = reports[guid];
+
+        for (map<uint32, time_t>::iterator i = byQuest.begin(); i != byQuest.end();)
+        {
+            if (now - i->second > 60)
+            {
+                byQuest.erase(i++);
+            }
+            else
+            {
+                ++i;
+            }
+        }
+
+        map<uint32, time_t>::iterator found = byQuest.find(questId);
+        if (found != byQuest.end() && now - found->second < 30)
+        {
+            return true;
+        }
+
+        byQuest[questId] = now;
+        return false;
+    }
+}
 
 void TalkToQuestGiverAction::ProcessQuest(Quest const* quest, WorldObject* questGiver)
 {
@@ -87,14 +501,159 @@ void TalkToQuestGiverAction::RewardSingleItem(Quest const* quest, WorldObject* q
 
 void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream& out)
 {
-    ostringstream msg;
-    msg << "Choose reward: ";
-    for (uint8 i=0; i < quest->GetRewChoiceItemsCount(); ++i)
+    uint8 count = quest->GetRewChoiceItemsCount();
+    uint8 cls = bot->getClass();
+
+    // Detect a clear main talent tab. Equal top tabs mean "no clear spec".
+    map<uint32, int32> tabs = AiFactory::GetPlayerSpecTabs(bot);
+    int bestScore = -1;
+    int secondScore = -1;
+    int bestTab = -1;
+    for (uint32 tab = 0; tab < 3; ++tab)
     {
-        ItemPrototype const* item = sObjectMgr.GetItemPrototype(quest->RewChoiceItemId[i]);
-        msg << chat->formatItem(item);
+        int value = tabs[tab];
+        if (value > bestScore)
+        {
+            secondScore = bestScore;
+            bestScore = value;
+            bestTab = (int)tab;
+        }
+        else if (value > secondScore)
+        {
+            secondScore = value;
+        }
     }
-    ai->TellMaster(msg);
+
+    bool hasCurrentSpec = (bestScore > 0 && bestScore > secondScore);
+    RewardRole currentRole = REWARD_ROLE_MELEE_DPS;
+    if (hasCurrentSpec && !RoleForTab(cls, bestTab, currentRole))
+    {
+        hasCurrentSpec = false;
+    }
+    RewardRole defaultRole = DefaultRoleForClass(cls);
+
+    vector<RewardCandidate> candidates;
+    for (uint8 i = 0; i < count; ++i)
+    {
+        ItemPrototype const* proto = sObjectMgr.GetItemPrototype(quest->RewChoiceItemId[i]);
+        if (!proto)
+        {
+            continue;
+        }
+
+        RewardCandidate candidate;
+        candidate.index = i;
+        candidate.proto = proto;
+        candidate.usable = RewardIsUsable(bot, proto);
+        candidate.score = candidate.usable ? ScoreReward(proto, hasCurrentSpec ? currentRole : defaultRole) : 0;
+        candidates.push_back(candidate);
+    }
+
+    // Winner by current spec, then by the class default branch. A winner
+    // must be strictly ahead of every other usable candidate.
+    int currentWinner = -1;
+    int defaultWinner = -1;
+    int currentBest = 0;
+    int defaultBest = 0;
+    bool currentTie = false;
+    bool defaultTie = false;
+
+    for (size_t i = 0; i < candidates.size(); ++i)
+    {
+        if (!candidates[i].usable)
+        {
+            continue;
+        }
+
+        int score = ScoreReward(candidates[i].proto, hasCurrentSpec ? currentRole : defaultRole);
+        candidates[i].score = score;
+        if (score > currentBest)
+        {
+            currentBest = score;
+            currentWinner = (int)i;
+            currentTie = false;
+        }
+        else if (score == currentBest)
+        {
+            currentTie = true;
+        }
+
+        int defScore = ScoreReward(candidates[i].proto, defaultRole);
+        if (defScore > defaultBest)
+        {
+            defaultBest = defScore;
+            defaultWinner = (int)i;
+            defaultTie = false;
+        }
+        else if (defScore == defaultBest)
+        {
+            defaultTie = true;
+        }
+    }
+
+    uint64 guid = bot->GetObjectGuid().GetRawValue();
+    if (RecentlyReported(guid, quest->GetQuestId()))
+    {
+        out << "Reward pending";
+        return;
+    }
+
+    ostringstream detail;
+    detail << "[RewardTest] Candidates:";
+    for (size_t i = 0; i < candidates.size(); ++i)
+    {
+        detail << " " << (int)candidates[i].index + 1 << ":" << chat->formatItem(candidates[i].proto)
+               << "(" << candidates[i].score << (candidates[i].usable ? "" : ",excluded") << ")";
+    }
+    ai->TellMaster(detail);
+
+    int chosen = -1;
+    const char* chosenBy = NULL;
+    if (!currentTie && currentWinner >= 0 && currentBest > 0)
+    {
+        chosen = currentWinner;
+        chosenBy = hasCurrentSpec ? "current talent branch" : "class default branch";
+    }
+    else if (!defaultTie && defaultWinner >= 0 && defaultBest > 0)
+    {
+        chosen = defaultWinner;
+        chosenBy = "class default branch (current branch tied)";
+    }
+
+    if (chosen < 0)
+    {
+        ostringstream ask;
+        ask << "[RewardTest] " << chat->formatQuest(quest)
+            << " cannot decide. Choose reward (reply with number; test build will NOT claim yet):";
+        ai->TellMaster(ask);
+
+        ostringstream list;
+        for (uint8 i = 0; i < count; ++i)
+        {
+            ItemPrototype const* proto = sObjectMgr.GetItemPrototype(quest->RewChoiceItemId[i]);
+            if (!proto)
+            {
+                continue;
+            }
+            if (i)
+            {
+                list << ", ";
+            }
+            list << (int)i + 1 << ":" << chat->formatItem(proto);
+        }
+        ai->TellMaster(list);
+    }
+    else
+    {
+        ostringstream pick;
+        pick << "[RewardTest] " << chat->formatQuest(quest)
+             << " spec " << TabName(cls, hasCurrentSpec ? bestTab : -1)
+             << " (" << RoleName(hasCurrentSpec ? currentRole : defaultRole)
+             << ") -> PICK " << chat->formatItem(candidates[chosen].proto)
+             << " [score " << candidates[chosen].score << ", by " << chosenBy
+             << "; test build: no claim]";
+        ai->TellMaster(pick);
+    }
 
     out << "Reward pending";
 }
