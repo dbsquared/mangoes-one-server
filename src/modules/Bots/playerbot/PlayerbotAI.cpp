@@ -17,6 +17,7 @@
 #include "CellImpl.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/actions/LogLevelAction.h"
+#include "strategy/actions/TalkToQuestGiverAction.h"
 #include "strategy/values/LastSpellCastValue.h"
 #include "LootObjectStack.h"
 #include "PlayerbotAIConfig.h"
@@ -197,6 +198,29 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed)
         ChatCommandHolder holder = chatCommands.front();
         string command = holder.GetCommand();
         Player* owner = holder.GetOwner();
+
+        // A bare number whisper is the master's answer to a pending quest
+        // reward choice (the bot listed "1:item, 2:item..." earlier).
+        if (holder.GetType() == CHAT_MSG_WHISPER && owner == GetMaster() &&
+            !command.empty() && command.size() <= 2)
+        {
+            bool digitsOnly = true;
+            for (size_t c = 0; c < command.size(); ++c)
+            {
+                if (command[c] < '0' || command[c] > '9')
+                {
+                    digitsOnly = false;
+                    break;
+                }
+            }
+            uint32 choice = digitsOnly ? (uint32)atoi(command.c_str()) : 0;
+            if (choice && HandleRewardChoiceReply(bot, choice, owner))
+            {
+                chatCommands.pop();
+                continue;
+            }
+        }
+
         if (!helper.ParseChatCommand(command, owner) && holder.GetType() == CHAT_MSG_WHISPER)
         {
             ostringstream out; out << "Unknown command " << command;

@@ -16,7 +16,12 @@ namespace ai
         void TurnInQuest(Quest const* quest, WorldObject* questGiver, ostringstream& out);
         void RewardNoItem(Quest const* quest, WorldObject* questGiver, ostringstream& out);
         void RewardSingleItem(Quest const* quest, WorldObject* questGiver, ostringstream& out);
-        void AskToSelectReward(Quest const* quest, ostringstream& out);
+        void AskToSelectReward(Quest const* quest, WorldObject* questGiver, ostringstream& out);
     };
+
+    // Handles a master whisper containing only a reward number (1, 2, ...)
+    // after the bot asked which reward to take. Returns true if the message
+    // was consumed as a reward choice.
+    bool HandleRewardChoiceReply(Player* bot, uint32 choice, Player* master);
 
 }

@@ -191,6 +191,7 @@ set(BOT_SRCS
     playerbot/strategy/actions/QueryQuestAction.h
     playerbot/strategy/actions/QuestAction.cpp
     playerbot/strategy/actions/QuestAction.h
+    playerbot/strategy/actions/QuestRewardSelector.h
     playerbot/strategy/actions/RandomBotUpdateAction.h
     playerbot/strategy/actions/ReachTargetActions.h
     playerbot/strategy/actions/ReadyCheckAction.cpp
