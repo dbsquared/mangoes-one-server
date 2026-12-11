@@ -27,6 +27,7 @@ namespace
         ItemPrototype const* proto;
         bool usable;
         int score;
+        int defaultScore;
     };
 
     // Same class-weapon table as PlayerbotFactory::CanEquipWeapon. Weapon
@@ -546,6 +547,7 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
         candidate.proto = proto;
         candidate.usable = RewardIsUsable(bot, proto);
         candidate.score = candidate.usable ? ScoreReward(proto, hasCurrentSpec ? currentRole : defaultRole) : 0;
+        candidate.defaultScore = candidate.usable ? ScoreReward(proto, defaultRole) : 0;
         candidates.push_back(candidate);
     }
 
@@ -579,6 +581,7 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
         }
 
         int defScore = ScoreReward(candidates[i].proto, defaultRole);
+        candidates[i].defaultScore = defScore;
         if (defScore > defaultBest)
         {
             defaultBest = defScore;
@@ -609,15 +612,18 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
 
     int chosen = -1;
     const char* chosenBy = NULL;
+    bool chosenByDefault = false;
     if (!currentTie && currentWinner >= 0 && currentBest > 0)
     {
         chosen = currentWinner;
         chosenBy = hasCurrentSpec ? "current talent branch" : "class default branch";
+        chosenByDefault = !hasCurrentSpec;
     }
     else if (!defaultTie && defaultWinner >= 0 && defaultBest > 0)
     {
         chosen = defaultWinner;
         chosenBy = "class default branch (current branch tied)";
+        chosenByDefault = true;
     }
 
     if (chosen < 0)
@@ -645,12 +651,13 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, ostringstream
     }
     else
     {
+        int shownScore = chosenByDefault ? candidates[chosen].defaultScore : candidates[chosen].score;
         ostringstream pick;
         pick << "[RewardTest] " << chat->formatQuest(quest)
              << " spec " << TabName(cls, hasCurrentSpec ? bestTab : -1)
              << " (" << RoleName(hasCurrentSpec ? currentRole : defaultRole)
              << ") -> PICK " << chat->formatItem(candidates[chosen].proto)
-             << " [score " << candidates[chosen].score << ", by " << chosenBy
+             << " [score " << shownScore << ", by " << chosenBy
              << "; test build: no claim]";
         ai->TellMaster(pick);
     }
