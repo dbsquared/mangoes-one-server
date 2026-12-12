@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../actions/GenericActions.h"
+#include "../actions/MovementActions.h"
 
 namespace ai
 {
@@ -31,6 +32,19 @@ namespace ai
 
     BEGIN_RANGED_SPELL_ACTION(CastDistractingShotAction, "distracting shot")
     END_SPELL_ACTION()
+
+    /// Handles being inside the minimum shooting distance.
+    ///
+    /// Not a spell action: it decides between backing off and shedding aggro,
+    /// because kiting a mob that is already chasing the bot just drags it
+    /// through the camp. Extends MovementAction for MoveNear/MoveTo.
+    class HunterBreakAwayAction : public MovementAction
+    {
+    public:
+        HunterBreakAwayAction(PlayerbotAI* ai) : MovementAction(ai, "hunter break away") {}
+        virtual bool Execute(Event event);
+        virtual bool isUseful();
+    };
 
     BEGIN_RANGED_SPELL_ACTION(CastMultiShotAction, "multi-shot")
     END_SPELL_ACTION()

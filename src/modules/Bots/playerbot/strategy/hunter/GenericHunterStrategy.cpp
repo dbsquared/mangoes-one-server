@@ -49,6 +49,14 @@ void GenericHunterStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
 {
     RangedCombatStrategy::InitTriggers(triggers);
 
+    // Inside the minimum shooting distance: back off if someone else holds
+    // the target, shed aggro if it is chasing us. Kept above the old
+    // "enemy too close for shoot" flee so it wins; that flee still exists
+    // for the case where backing off is not possible.
+    triggers.push_back(new TriggerNode(
+        "hunter enemy too close",
+        NextAction::array(0, new NextAction("hunter break away", 60.0f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "enemy too close for shoot",
         NextAction::array(0, new NextAction("flee", 49.0f), NULL)));
