@@ -87,6 +87,52 @@ namespace ai
     BEGIN_TRIGGER(HunterPetNotHappy, Trigger)
     END_TRIGGER()
 
+    /// Fires while the hunter is inside its own minimum shooting distance
+    /// of the current target. Reports whether the target is chasing the
+    /// hunter itself ("on me"), because that decides between backing off
+    /// and shedding aggro.
+    class HunterEnemyTooCloseTrigger : public Trigger
+    {
+    public:
+        HunterEnemyTooCloseTrigger(PlayerbotAI* ai) : Trigger(ai, "hunter enemy too close", 2) {}
+
+        virtual bool IsActive()
+        {
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target || !target->IsAlive())
+            {
+                return false;
+            }
+
+            float dist = AI_VALUE2(float, "distance", "current target");
+            return dist < sPlayerbotAIConfig.minShootDistance;
+        }
+    };
+
+    /// True when the current target is actually chasing this bot, which is
+    /// the case where running away would just kite the mob through the group.
+    class HunterEnemyChasingMeTrigger : public Trigger
+    {
+    public:
+        HunterEnemyChasingMeTrigger(PlayerbotAI* ai) : Trigger(ai, "hunter enemy chasing me", 2) {}
+
+        virtual bool IsActive()
+        {
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target || !target->IsAlive())
+            {
+                return false;
+            }
+
+            if (target->getVictim() != bot)
+            {
+                return false;
+            }
+
+            return AI_VALUE2(float, "distance", "current target") < sPlayerbotAIConfig.minShootDistance;
+        }
+    };
+
     class ConsussiveShotSnareTrigger : public SnareTargetTrigger
     {
     public:

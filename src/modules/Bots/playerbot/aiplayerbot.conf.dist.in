@@ -82,6 +82,10 @@ AiPlayerbot.CommandPrefix = ~
 #AiPlayerbot.FleeDistance = 20.0
 #AiPlayerbot.TooCloseDistance = 7.0
 #AiPlayerbot.MeleeDistance = 1.0
+# Minimum distance a ranged bot keeps before shooting. Point-blank
+# shooting is a cheat: the server does not enforce the classic dead zone,
+# so the bot enforces it itself and backs off when closer than this.
+#AiPlayerbot.MinShootDistance = 5.0
 #AiPlayerbot.FollowDistance = 1.5
 #AiPlayerbot.WhisperDistance = 6000.0
 #AiPlayerbot.ContactDistance = 0.5
@@ -144,6 +148,9 @@ AiPlayerbot.CommandPrefix = ~
 
 # Change random bot has lower gear
 #AiPlayerbot.RandomGearLoweringChance = 0.15
+
+# 机器人捡到更好的装备时是否自动换装（史诗/套装/饰品只私聊建议，不自动换）
+#AiPlayerbot.GearUpgradeEnabled = 1
 
 # Chance random bot has max level on first randomize
 #AiPlayerbot.RandomBotMaxLevelChance = 0.4
