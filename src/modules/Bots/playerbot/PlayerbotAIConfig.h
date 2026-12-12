@@ -57,6 +57,7 @@ public:
     bool allowGuildBots; ///< Indicates if guild bots are allowed.
     uint32 globalCoolDown, reactDelay, maxWaitForMove, expireActionTime, dispelAuraDuration, passiveDelay, repeatDelay;
     float sightDistance, spellDistance, reactDistance, grindDistance, lootDistance, shootDistance,
+        minShootDistance,
         fleeDistance, tooCloseDistance, meleeDistance, followDistance, whisperDistance, contactDistance,
         aoeRadius;
     uint32 criticalHealth, lowHealth, mediumHealth, almostFullHealth;
@@ -72,6 +73,7 @@ public:
     std::list<uint32> randomBotSpellIds; ///< List of random bot spell IDs.
     uint32 randomBotTeleportDistance; ///< The teleport distance for random bots.
     float randomGearLoweringChance; ///< The chance of lowering gear for random bots.
+    bool gearUpgradeEnabled; ///< Whether bots may auto-equip better gear found in their bags.
     float randomBotMaxLevelChance; ///< The chance of random bots reaching max level.
     uint32 minRandomBots, maxRandomBots;
     uint32 randomBotUpdateInterval, randomBotCountChangeMinInterval, randomBotCountChangeMaxInterval;

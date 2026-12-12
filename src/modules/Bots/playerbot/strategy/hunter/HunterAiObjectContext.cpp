@@ -83,10 +83,14 @@ namespace ai
                 creators["serpent sting on attacker"] = &TriggerFactoryInternal::serpent_sting_on_attacker;
                 creators["pet not happy"] = &TriggerFactoryInternal::pet_not_happy;
                 creators["concussive shot on snare target"] = &TriggerFactoryInternal::concussive_shot_on_snare_target;
+                creators["hunter enemy too close"] = &TriggerFactoryInternal::hunter_enemy_too_close;
+                creators["hunter enemy chasing me"] = &TriggerFactoryInternal::hunter_enemy_chasing_me;
             }
 
         private:
             static Trigger* concussive_shot_on_snare_target(PlayerbotAI* ai) { return new ConsussiveShotSnareTrigger(ai); }
+            static Trigger* hunter_enemy_too_close(PlayerbotAI* ai) { return new HunterEnemyTooCloseTrigger(ai); }
+            static Trigger* hunter_enemy_chasing_me(PlayerbotAI* ai) { return new HunterEnemyChasingMeTrigger(ai); }
             static Trigger* pet_not_happy(PlayerbotAI* ai) { return new HunterPetNotHappy(ai); }
             static Trigger* serpent_sting_on_attacker(PlayerbotAI* ai) { return new SerpentStingOnAttackerTrigger(ai); }
             static Trigger* trueshot_aura(PlayerbotAI* ai) { return new TrueshotAuraTrigger(ai); }
@@ -150,10 +154,12 @@ namespace ai
                 creators["feign death"] = &AiObjectContextInternal::feign_death;
                 creators["wing clip"] = &AiObjectContextInternal::wing_clip;
                 creators["feed pet"] = &AiObjectContextInternal::feed_pet;
+                creators["hunter break away"] = &AiObjectContextInternal::hunter_break_away;
             }
 
         private:
             static Action* feed_pet(PlayerbotAI* ai) { return new FeedPetAction(ai); }
+            static Action* hunter_break_away(PlayerbotAI* ai) { return new HunterBreakAwayAction(ai); }
             static Action* feign_death(PlayerbotAI* ai) { return new CastFeignDeathAction(ai); }
             static Action* trueshot_aura(PlayerbotAI* ai) { return new CastTrueshotAuraAction(ai); }
             static Action* auto_shot(PlayerbotAI* ai) { return new CastAutoShotAction(ai); }
