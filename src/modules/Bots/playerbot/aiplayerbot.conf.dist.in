@@ -145,6 +145,10 @@ AiPlayerbot.CommandPrefix = ~
 # Change random bot has lower gear
 #AiPlayerbot.RandomGearLoweringChance = 0.15
 
+# Auto-equip better gear the bot finds in its bags. Epic+ / set items / trinkets
+# are only reported by whisper and left for the master to decide.
+#AiPlayerbot.GearUpgradeEnabled = 1
+
 # Chance random bot has max level on first randomize
 #AiPlayerbot.RandomBotMaxLevelChance = 0.4
 

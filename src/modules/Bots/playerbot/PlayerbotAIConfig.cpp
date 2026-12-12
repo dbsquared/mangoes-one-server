@@ -46,6 +46,7 @@ PlayerbotAIConfig::PlayerbotAIConfig()
       botAutologin(false), // Initialize botAutologin here
       randomBotTeleportDistance(0),
       randomGearLoweringChance(0.0f),
+      gearUpgradeEnabled(true),
       randomBotMaxLevelChance(0.0f),
       minRandomBots(0),
       maxRandomBots(0),
@@ -171,6 +172,7 @@ bool PlayerbotAIConfig::Initialize()
     mediumMana = config.GetIntDefault("AiPlayerbot.MediumMana", 40);
 
     randomGearLoweringChance = config.GetFloatDefault("AiPlayerbot.RandomGearLoweringChance", 0.15);
+    gearUpgradeEnabled = config.GetBoolDefault("AiPlayerbot.GearUpgradeEnabled", true);
     randomBotMaxLevelChance = config.GetFloatDefault("AiPlayerbot.RandomBotMaxLevelChance", 0.15);
 
     iterationsPerTick = config.GetIntDefault("AiPlayerbot.IterationsPerTick", 100);

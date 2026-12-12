@@ -24,6 +24,8 @@ set(BOT_SRCS
     playerbot/ChatFilter.h
     playerbot/ChatHelper.cpp
     playerbot/ChatHelper.h
+    playerbot/GearEvaluator.cpp
+    playerbot/GearEvaluator.h
     playerbot/FleeManager.cpp
     playerbot/FleeManager.h
     playerbot/GuildTaskMgr.cpp
@@ -134,6 +136,8 @@ set(BOT_SRCS
     playerbot/strategy/actions/DropQuestAction.h
     playerbot/strategy/actions/EmoteAction.cpp
     playerbot/strategy/actions/EmoteAction.h
+    playerbot/strategy/actions/GearScanAction.cpp
+    playerbot/strategy/actions/GearScanAction.h
     playerbot/strategy/actions/EquipAction.cpp
     playerbot/strategy/actions/EquipAction.h
     playerbot/strategy/actions/FollowActions.cpp
@@ -469,6 +473,7 @@ set(BOT_SRCS
     playerbot/strategy/triggers/ChatTriggerContext.h
     playerbot/strategy/triggers/CureTriggers.cpp
     playerbot/strategy/triggers/CureTriggers.h
+    playerbot/strategy/triggers/GearUpgradeTrigger.h
     playerbot/strategy/triggers/GenericTriggers.cpp
     playerbot/strategy/triggers/GenericTriggers.h
     playerbot/strategy/triggers/HealthTriggers.cpp
