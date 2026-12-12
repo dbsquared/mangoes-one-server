@@ -14,6 +14,7 @@
 #include "RememberTaxiAction.h"
 #include "TradeStatusAction.h"
 #include "InventoryChangeFailureAction.h"
+#include "GearScanAction.h"
 #include "LootAction.h"
 #include "QuestAction.h"
 #include "LeaveGroupAction.h"
@@ -66,10 +67,12 @@ namespace ai
             creators["security check"] = &WorldPacketActionContext::security_check;
             creators["guild accept"] = &WorldPacketActionContext::guild_accept;
             creators["inventory change failure"] = &WorldPacketActionContext::inventory_change_failure;
+            creators["gear scan"] = &WorldPacketActionContext::gear_scan;
         }
 
     private:
         static Action* inventory_change_failure(PlayerbotAI* ai) { return new InventoryChangeFailureAction(ai); }
+        static Action* gear_scan(PlayerbotAI* ai) { return new GearScanAction(ai); }
         static Action* guild_accept(PlayerbotAI* ai) { return new GuildAcceptAction(ai); }
         static Action* security_check(PlayerbotAI* ai) { return new SecurityCheckAction(ai); }
         static Action* uninvite(PlayerbotAI* ai) { return new UninviteAction(ai); }
