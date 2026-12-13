@@ -82,6 +82,11 @@ AiPlayerbot.CommandPrefix = ~
 #AiPlayerbot.FleeDistance = 20.0
 #AiPlayerbot.TooCloseDistance = 7.0
 #AiPlayerbot.MeleeDistance = 1.0
+# Minimum distance a ranged bot keeps before shooting. Auto Shot's tooltip
+# reads 5-35 yards: 5 is the minimum. The server does not enforce it (the
+# DBC RangeMin for Auto Shot is 0), so the bot enforces it itself, refuses
+# to start a shot inside it and backs off instead.
+#AiPlayerbot.MinShootDistance = 5.0
 #AiPlayerbot.FollowDistance = 1.5
 #AiPlayerbot.WhisperDistance = 6000.0
 #AiPlayerbot.ContactDistance = 0.5

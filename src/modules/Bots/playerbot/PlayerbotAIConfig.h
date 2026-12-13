@@ -57,6 +57,7 @@ public:
     bool allowGuildBots; ///< Indicates if guild bots are allowed.
     uint32 globalCoolDown, reactDelay, maxWaitForMove, expireActionTime, dispelAuraDuration, passiveDelay, repeatDelay;
     float sightDistance, spellDistance, reactDistance, grindDistance, lootDistance, shootDistance,
+        minShootDistance,
         fleeDistance, tooCloseDistance, meleeDistance, followDistance, whisperDistance, contactDistance,
         aoeRadius;
     uint32 criticalHealth, lowHealth, mediumHealth, almostFullHealth;

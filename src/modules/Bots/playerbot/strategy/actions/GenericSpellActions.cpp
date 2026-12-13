@@ -11,9 +11,25 @@ bool CastSpellAction::Execute(Event event)
 
 bool CastSpellAction::isPossible()
 {
-    if (AI_VALUE2(float, "distance", GetTargetName()) > range)
+    float dist = AI_VALUE2(float, "distance", GetTargetName());
+    if (dist > range)
     {
         return false;
+    }
+
+    // Ranged auto-repeat spells must also respect a minimum distance.
+    // The server does not enforce one: Auto Shot's SpellRange (114) has
+    // RangeMin 0, so casting point-blank succeeds and the bot effectively
+    // cheats the classic dead zone. Refuse the cast while inside it; the
+    // hunter strategy then backs off or sheds aggro instead.
+    if (sPlayerbotAIConfig.minShootDistance > 0.0f && dist < sPlayerbotAIConfig.minShootDistance)
+    {
+        uint32 minSpellId = AI_VALUE2(uint32, "spell id", spell);
+        const SpellEntry* minInfo = minSpellId ? sSpellStore.LookupEntry(minSpellId) : NULL;
+        if (minInfo && IsAutoRepeatRangedSpell(minInfo))
+        {
+            return false;
+        }
     }
     uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
     if (spellId)
