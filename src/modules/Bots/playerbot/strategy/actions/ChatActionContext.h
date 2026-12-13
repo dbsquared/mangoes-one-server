@@ -23,6 +23,7 @@
 #include "SellAction.h"
 #include "UnequipAction.h"
 #include "EquipAction.h"
+#include "GearScanAction.h"
 #include "TradeAction.h"
 #include "ChangeTalentsAction.h"
 #include "ListSpellsAction.h"
@@ -86,6 +87,7 @@ namespace ai
             creators["use"] = &ChatActionContext::use;
             creators["item count"] = &ChatActionContext::item_count;
             creators["equip"] = &ChatActionContext::equip;
+            creators["gear"] = &ChatActionContext::gear;
             creators["unequip"] = &ChatActionContext::unequip;
             creators["sell"] = &ChatActionContext::sell;
             creators["buy"] = &ChatActionContext::buy;
@@ -174,6 +176,7 @@ namespace ai
         static Action* talents(PlayerbotAI* ai) { return new ChangeTalentsAction(ai); }
 
         static Action* equip(PlayerbotAI* ai) { return new EquipAction(ai); }
+        static Action* gear(PlayerbotAI* ai) { return new GearScanAction(ai, "gear"); }
         static Action* unequip(PlayerbotAI* ai) { return new UnequipAction(ai); }
         static Action* sell(PlayerbotAI* ai) { return new SellAction(ai); }
         static Action* buy(PlayerbotAI* ai) { return new BuyAction(ai); }

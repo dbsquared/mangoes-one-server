@@ -5,6 +5,7 @@
 #include "LootTriggers.h"
 #include "../triggers/GenericTriggers.h"
 #include "LfgTriggers.h"
+#include "GearUpgradeTrigger.h"
 
 namespace ai
 {
@@ -18,6 +19,7 @@ namespace ai
             creators["random"] = &TriggerContext::Random;
             creators["seldom"] = &TriggerContext::seldom;
             creators["often"] = &TriggerContext::often;
+            creators["gear upgrade"] = &TriggerContext::gear_upgrade;
 
             creators["target critical health"] = &TriggerContext::TargetCriticalHealth;
 
@@ -145,6 +147,7 @@ namespace ai
         static Trigger* Random(PlayerbotAI* ai) { return new RandomTrigger(ai, "random", 15); }
         static Trigger* seldom(PlayerbotAI* ai) { return new RandomTrigger(ai, "seldom", 100); }
         static Trigger* often(PlayerbotAI* ai) { return new RandomTrigger(ai, "often", 5); }
+        static Trigger* gear_upgrade(PlayerbotAI* ai) { return new GearUpgradeTrigger(ai); }
         static Trigger* EnemyOutOfMelee(PlayerbotAI* ai) { return new EnemyOutOfMeleeTrigger(ai); }
         static Trigger* EnemyOutOfSpell(PlayerbotAI* ai) { return new EnemyOutOfSpellRangeTrigger(ai); }
         static Trigger* enemy_too_close_for_spell(PlayerbotAI* ai) { return new EnemyTooCloseForSpellTrigger(ai); }
