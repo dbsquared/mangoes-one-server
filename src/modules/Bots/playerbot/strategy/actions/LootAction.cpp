@@ -271,6 +271,42 @@ bool StoreLootAction::Execute(Event event)
         p >> items;     // 1 number of items on corpse
     }
 
+    // The engine rewrites LOOT_SKINNING / LOOT_PROSPECTING / LOOT_INSIGNIA to
+    // LOOT_PICKPOCKETING on the wire (see Player::SendLoot), so the loot_type in this
+    // packet is 2 for every gather/skin result and cannot be used to tell the playerbot
+    // "this is a gathering result, take everything". Read the real type from the Loot
+    // object instead, which the engine stores before the rewrite.
+    LootType realLootType = (LootType)loot_type;
+    ObjectGuid lootGuid = bot->GetLootGuid();
+    if (lootGuid)
+    {
+        Loot* realLoot = NULL;
+        switch (lootGuid.GetHigh())
+        {
+            case HIGHGUID_GAMEOBJECT:
+            {
+                GameObject* go = bot->GetMap()->GetGameObject(lootGuid);
+                if (go) realLoot = &go->loot;
+                break;
+            }
+            case HIGHGUID_UNIT:
+            case HIGHGUID_CORPSE:
+            {
+                Creature* creature = bot->GetMap()->GetCreature(lootGuid);
+                if (creature) realLoot = &creature->loot;
+                break;
+            }
+            case HIGHGUID_ITEM:
+            {
+                Item* item = bot->GetItemByGuid(lootGuid);
+                if (item) realLoot = &item->loot;
+                break;
+            }
+        }
+        if (realLoot) realLootType = realLoot->loot_type;
+    }
+    bool gatheringLoot = (realLootType == LOOT_SKINNING || realLootType == LOOT_PROSPECTING);
+
     if (gold > 0)
     {
         WorldPacket packet(CMSG_LOOT_MONEY, 0);
@@ -298,7 +334,7 @@ bool StoreLootAction::Execute(Event event)
       continue;
   }
 
-        if (loot_type != LOOT_SKINNING && !IsLootAllowed(itemid, ai))
+        if (!gatheringLoot && !IsLootAllowed(itemid, ai))
         {
             continue;
         }

@@ -68,12 +68,21 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid)
     Creature *creature = ai->GetCreature(guid);
     if (creature && creature->GetDeathState() == CORPSE)
     {
-        if (creature->HasFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE))
+        // Skip corpses that are neither lootable nor skinnable. Otherwise a corpse whose
+        // loot was already taken but whose GUID stayed queued keeps being re-targeted.
+        bool lootable = creature->HasFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
+        bool skinnable = creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE);
+        if (!lootable && !skinnable)
+        {
+            return;
+        }
+
+        if (lootable)
         {
             this->guid = guid;
         }
 
-        if (creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE))
+        if (skinnable)
         {
             skillId = creature->GetCreatureInfo()->GetRequiredLootSkill();
             uint32 targetLevel = creature->getLevel();
@@ -88,7 +97,10 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid)
     }
 
     GameObject* go = ai->GetGameObject(guid);
-    if (go && go->isSpawned())
+    // A gathered node is GO_ACTIVATED (loot window open) then GO_JUST_DEACTIVATED. Only
+    // GO_READY means "still standing, can be gathered". Without this check a gather node
+    // that was already harvested stays valid in the queue and gets re-targeted each tick.
+    if (go && go->isSpawned() && go->getLootState() == GO_READY)
     {
         uint32 lockId = go->GetGOInfo()->GetLockId();
         LockEntry const *lockInfo = sLockStore.LookupEntry(lockId);
@@ -112,7 +124,7 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid)
                 if (SkillByLockType(LockType(lockInfo->Index[i])) > 0)
                 {
                     skillId = SkillByLockType(LockType(lockInfo->Index[i]));
-                    reqSkillValue = max((uint32)2, lockInfo->Skill[i]);
+                    reqSkillValue = lockInfo->Skill[i];
                     this->guid = guid;
                 }
                 break;
