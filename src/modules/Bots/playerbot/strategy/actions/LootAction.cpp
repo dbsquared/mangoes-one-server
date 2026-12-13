@@ -378,22 +378,14 @@ bool StoreLootAction::IsLootAllowed(uint32 itemid, PlayerbotAI *ai)
         proto->Bonding == BIND_QUEST_ITEM1 ||
         proto->Class == ITEM_CLASS_QUEST)
     {
-        for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        // Quest item objectives come in two flavours: ReqItem (turn-in) and
+        // ReqSource (loot source). The old loop only checked ReqItemId, so
+        // ReqSource-only quest drops were silently skipped. HasQuestForItem()
+        // is the same predicate the server uses in LootItem::AllowedForPlayer,
+        // and covers both flavours plus the "still need more" count check.
+        if (ai->GetBot()->HasQuestForItem(itemid))
         {
-            uint32 entry = ai->GetBot()->GetQuestSlotQuestId(slot);
-            Quest const* quest = sObjectMgr.GetQuestTemplate(entry);
-            if (!quest)
-            {
-                continue;
-            }
-
-            for (int i = 0; i < 4; i++)
-            {
-                if (quest->ReqItemId[i] == itemid && AI_VALUE2(uint8, "item count", proto->Name1) < quest->ReqItemCount[i])
-                {
-                    return true;
-                }
-            }
+            return true;
         }
     }
 
