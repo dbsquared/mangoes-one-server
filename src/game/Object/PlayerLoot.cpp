@@ -224,13 +224,15 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                         loot->generateMoneyLoot(goInfo->MinMoneyLoot, goInfo->MaxMoneyLoot);
 
                         // Group::MasterLoot() is only called for game objects that opt in
-                        // via groupLootRules. Quest-only drops gathered from other objects
-                        // (for example Timberling Sprout) would otherwise keep
-                        // is_underthreshold = 0 and be rejected by the master-loot guard.
+                        // via groupLootRules. Regular gathering drops (herbs/ore) and
+                        // quest-only drops from other objects (for example Timberling Sprout)
+                        // would otherwise keep is_underthreshold = 0 and be rejected by the
+                        // master-loot guard even when below the group's loot threshold.
                         if (Group* group = GetGroup())
                         {
                             if (group->GetLootMethod() == MASTER_LOOT)
                             {
+                                loot->MarkItemsBelowThreshold(group->GetLootThreshold());
                                 loot->MarkQuestItemsBelowThreshold(group->GetLootThreshold());
                             }
                         }
@@ -463,6 +465,16 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                         creature->lootForSkin = true;
                         loot->clear();
                         loot->FillLoot(creatureInfo->SkinningLootId, LootTemplates_Skinning, this, false);
+
+                        // Skinning loot bypasses Group::MasterLoot(), so mark sub-threshold
+                        // items here or even white leather is rejected by the master-loot guard.
+                        if (Group* group = GetGroup())
+                        {
+                            if (group->GetLootMethod() == MASTER_LOOT)
+                            {
+                                loot->MarkItemsBelowThreshold(group->GetLootThreshold());
+                            }
+                        }
 
                         // let reopen skinning loot if will closed.
                         if (!loot->empty())

@@ -968,6 +968,29 @@ void Loot::MarkQuestItemsBelowThreshold(uint32 threshold)
 }
 
 /**
+ * @brief Marks regular (non-quest) loot items below the group loot threshold as freely lootable.
+ *
+ * Gathering (herbs/ore) and skinning loot bypass Group::MasterLoot(), so their regular
+ * items keep is_underthreshold = 0 and are rejected by the master-loot guard even when
+ * their quality is below the group threshold. Apply the same marking here.
+ *
+ * @param threshold The group's loot quality threshold.
+ */
+void Loot::MarkItemsBelowThreshold(uint32 threshold)
+{
+    for (LootItemList::iterator i = items.begin(); i != items.end(); ++i)
+    {
+        ItemPrototype const* proto = ObjectMgr::GetItemPrototype(i->itemid);
+        if (!proto || proto->Quality >= threshold)
+        {
+            continue;
+        }
+
+        i->is_underthreshold = 1;
+    }
+}
+
+/**
  * @brief Retrieves the loot item visible in a slot for a player.
  *
  * @param lootSlot The player-visible loot slot.
