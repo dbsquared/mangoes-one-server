@@ -102,6 +102,10 @@ PlayerbotAI::PlayerbotAI() : PlayerbotAIBase(), bot(NULL), aiObjectContext(NULL)
     ammoLowWarned = false;
     ammoOutWarned = false;
     ammoCheckTime = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        gatherSkillValues[i] = 0xFFFF;
+    }
 }
 
 /**
@@ -115,6 +119,10 @@ PlayerbotAI::PlayerbotAI(Player* bot) :
     ammoLowWarned = false;
     ammoOutWarned = false;
     ammoCheckTime = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        gatherSkillValues[i] = 0xFFFF;
+    }
 
     accountId = sObjectMgr.GetPlayerAccountIdByGUID(bot->GetObjectGuid());
 
@@ -271,6 +279,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed)
         }
     }
     CheckAmmoWarning();
+    CheckGatherSkillUp();
 
     DoNextAction();
 }
@@ -377,6 +386,39 @@ void PlayerbotAI::CheckAmmoWarning()
         out << "I am down to " << count << " pieces of ammo - please trade me more before I run dry.";
         TellMaster(out);
         sLog.outDetail("playerbot: %s is low on ammo (%u left)", bot->GetName(), count);
+    }
+}
+
+void PlayerbotAI::CheckGatherSkillUp()
+{
+    static const uint32 skillIds[3] = { SKILL_HERBALISM, SKILL_MINING, SKILL_SKINNING };
+    static const char* skillNames[3] = { "Herbalism", "Mining", "Skinning" };
+
+    if (!bot || !master)
+    {
+        return;
+    }
+
+    for (int i = 0; i < 3; ++i)
+    {
+        if (!bot->HasSkill((SkillType)skillIds[i]))
+        {
+            gatherSkillValues[i] = 0xFFFF;
+            continue;
+        }
+
+        uint16 value = bot->GetBaseSkillValue(skillIds[i]);
+        uint16 previous = gatherSkillValues[i];
+        gatherSkillValues[i] = value;
+
+        if (previous == 0xFFFF || value <= previous)
+        {
+            continue;
+        }
+
+        ostringstream out;
+        out << skillNames[i] << " increased to " << value << ".";
+        TellMaster(out);
     }
 }
 

@@ -168,6 +168,11 @@ public:
     /// is the only signal the master gets before the bot stops shooting.
     void CheckAmmoWarning();
 
+    /// Whispers the master when a gathering skill rank increases. The
+    /// engine applies skill-ups after the spell effect, so this compares
+    /// base skill values sampled on each AI tick.
+    void CheckGatherSkillUp();
+
     /// Selects ammo of the given subclass that is already in the bags and
     /// returns the entry it picked, or 0 when the bot owns none.
     uint32 SelectAmmoFromBags(uint32 subClass);
@@ -223,5 +228,9 @@ protected:
     bool ammoLowWarned;
     bool ammoOutWarned;
     time_t ammoCheckTime;
+
+    // Previous base skill values for herbalism, mining and skinning.
+    // 0xFFFF means no snapshot yet, so the first sample cannot look like a gain.
+    uint16 gatherSkillValues[3];
 };
 

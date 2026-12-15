@@ -68,7 +68,7 @@ bool RevealGatheringItemAction::Execute(Event event)
                 if (lockInfo->Type[i] == LOCK_KEY_SKILL)
                 {
                     uint32 skillId = SkillByLockType(LockType(lockInfo->Index[i]));
-                    uint32 reqSkillValue = max((uint32)2, lockInfo->Skill[i]);
+                    uint32 reqSkillValue = lockInfo->Skill[i];
                     if ((skillId == SKILL_MINING || skillId == SKILL_HERBALISM) &&
                             ai->HasSkill((SkillType)skillId) && uint32(bot->GetPureSkillValue(skillId)) >= reqSkillValue)
                     {
