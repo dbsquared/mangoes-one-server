@@ -259,6 +259,8 @@ set(BOT_SRCS
     playerbot/strategy/actions/TradeStatusAction.h
     playerbot/strategy/actions/TrainerAction.cpp
     playerbot/strategy/actions/TrainerAction.h
+    playerbot/strategy/actions/VendorAction.cpp
+    playerbot/strategy/actions/VendorAction.h
     playerbot/strategy/actions/UnequipAction.cpp
     playerbot/strategy/actions/UnequipAction.h
     playerbot/strategy/actions/UseItemAction.cpp

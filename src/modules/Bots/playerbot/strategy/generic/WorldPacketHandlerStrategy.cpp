@@ -38,7 +38,7 @@ void WorldPacketHandlerStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "gossip hello",
         NextAction::array(0,
-            new NextAction("trainer", relevance), NULL)));
+            new NextAction("trainer", relevance), new NextAction("vendor", relevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "activate taxi",
