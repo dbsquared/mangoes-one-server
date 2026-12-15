@@ -349,6 +349,11 @@ struct Loot
         /// regular items loop, which would otherwise leave white quest drops stuck
         /// behind the master-loot permission check.
         void MarkQuestItemsBelowThreshold(uint32 threshold);
+        /// Marks regular (non-quest) loot items below the group loot threshold as freely lootable.
+        /// Gathering (herbs/ore) and skinning loot bypass Group::MasterLoot(), so their items
+        /// keep is_underthreshold = 0 and are rejected by the master-loot guard even when
+        /// their quality is below the group threshold.
+        void MarkItemsBelowThreshold(uint32 threshold);
         void AddLooter(ObjectGuid guid) { m_playersLooting.insert(guid); }
         void RemoveLooter(ObjectGuid guid) { m_playersLooting.erase(guid); }
 
