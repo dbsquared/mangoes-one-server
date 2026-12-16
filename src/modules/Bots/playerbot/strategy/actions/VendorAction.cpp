@@ -10,7 +10,8 @@ namespace
     class SellJunkVisitor : public IterateItemsVisitor
     {
     public:
-        SellJunkVisitor(Player* bot, ObjectGuid vendorGuid) : bot(bot), vendorGuid(vendorGuid), sold(0) {}
+        SellJunkVisitor(Player* bot, ObjectGuid vendorGuid)
+            : bot(bot), vendorGuid(vendorGuid), sold(0) {}
 
         virtual bool Visit(Item* item)
         {
@@ -32,6 +33,11 @@ namespace
                 break;
             }
 
+            if (Creature* vendor = bot->GetMap()->GetAnyTypeCreature(vendorGuid))
+            {
+                bot->SetFacingToObject(vendor);
+            }
+
             WorldPacket p;
             p << vendorGuid << item->GetObjectGuid() << uint32(item->GetCount());
             bot->GetSession()->HandleSellItemOpcode(p);
@@ -46,55 +52,99 @@ namespace
         ObjectGuid vendorGuid;
         uint32 sold;
     };
+
+    // Resolve a candidate guid through the player's own interaction check.
+    // This uses the map directly instead of the AI's cached creature list,
+    // which may not contain the NPC the master clicked.
+    static void CollectVendorCandidate(Player* bot, ObjectGuid guid,
+        Creature** vendor, Creature** repairer, bool* sawUnreachableFlagged)
+    {
+        if (!guid || !bot->IsInWorld() || !bot->GetMap())
+        {
+            return;
+        }
+
+        Creature* raw = bot->GetMap()->GetAnyTypeCreature(guid);
+        bool rawVendor = raw && raw->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_VENDOR);
+        bool rawRepairer = raw && raw->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_REPAIR);
+
+        Creature* creature = bot->GetNPCIfCanInteractWith(guid, 0);
+        if (!creature)
+        {
+            if (rawVendor || rawRepairer)
+            {
+                *sawUnreachableFlagged = true;
+            }
+            return;
+        }
+
+        if (!*vendor && creature->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_VENDOR))
+        {
+            *vendor = creature;
+        }
+        if (!*repairer && creature->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_REPAIR))
+        {
+            *repairer = creature;
+        }
+    }
 }
 
 bool VendorAction::Execute(Event event)
 {
-    if (!bot || !bot->IsAlive())
+    if (!bot || !bot->IsAlive() || !bot->IsInWorld())
     {
         return false;
     }
 
-    ObjectGuid guid = event.getObject();
-    Creature* vendor = guid ? ai->GetCreature(guid) : NULL;
-    if (!vendor && GetMaster())
+    Creature* vendor = NULL;
+    Creature* repairer = NULL;
+    bool sawUnreachableFlagged = false;
+
+    // The gossip packet carries the NPC the master actually clicked. Prefer it,
+    // then fall back to master's selection, then to the bot's nearest NPCs.
+    CollectVendorCandidate(bot, event.getObject(), &vendor, &repairer, &sawUnreachableFlagged);
+
+    if (GetMaster())
     {
-        vendor = ai->GetCreature(GetMaster()->GetSelectionGuid());
-    }
-    if (!vendor)
-    {
-        return false;
+        CollectVendorCandidate(bot, GetMaster()->GetSelectionGuid(), &vendor, &repairer, &sawUnreachableFlagged);
     }
 
-    bool isVendor = vendor->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_VENDOR);
-    bool isRepairer = vendor->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_REPAIR);
-    if (!isVendor && !isRepairer)
+    list<ObjectGuid> npcs = AI_VALUE(list<ObjectGuid>, "nearest npcs");
+    for (list<ObjectGuid>::iterator i = npcs.begin(); i != npcs.end(); ++i)
     {
-        return false;
+        CollectVendorCandidate(bot, *i, &vendor, &repairer, &sawUnreachableFlagged);
+        if (vendor && repairer)
+        {
+            break;
+        }
     }
 
-    // Basic interaction sanity check (range, alive, taxi, etc.).
-    if (!bot->GetNPCIfCanInteractWith(vendor->GetObjectGuid(), 0))
+    if (!vendor && !repairer)
     {
+        if (sawUnreachableFlagged)
+        {
+            ai->TellMaster("Vendor: merchant or repair NPC found, but the bot is too far away. Move the bot closer.");
+        }
         return false;
     }
 
     uint32 sold = 0, repairCost = 0, bought = 0;
-    if (isVendor)
+
+    if (vendor)
     {
+        bot->SetFacingToObject(vendor);
         sold = SellJunk(vendor);
-    }
-
-    repairCost = Repair(vendor);
-
-    if (isVendor)
-    {
         bought = RestockAmmo(vendor);
+    }
+    if (repairer)
+    {
+        repairCost = Repair(repairer);
     }
 
     if (!sold && !repairCost && !bought)
     {
-        return false;
+        ai->TellMaster("Vendor: nothing to sell, repair or restock at this merchant.");
+        return true;
     }
 
     ostringstream out;
