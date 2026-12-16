@@ -31,6 +31,12 @@ bool TaxiAction::Execute(Event event)
             continue;
         }
 
+        // Learning a flight point happens on the flight master interaction
+        // (CMSG_TAXIQUERYAVAILABLENODES / GOSSIP_OPTION_TAXIVENDOR), which a
+        // bot never sends. Mirror it here so the bot actually unlocks the
+        // node instead of only hitching a ride on the master's taxi path.
+        bot->GetSession()->SendLearnNewTaxiNode(npc);
+
         if (movement.taxiNodes.empty())
         {
             ostringstream out;
