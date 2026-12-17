@@ -16,7 +16,7 @@ namespace ai
         virtual bool Execute(Event event);
 
     private:
-        uint32 SellJunk(Creature* vendor);
+        uint32 SellJunk(Creature* vendor, uint32& whiteSold);
         uint32 Repair(Creature* vendor);
         uint32 RestockAmmo(Creature* vendor);
     };
