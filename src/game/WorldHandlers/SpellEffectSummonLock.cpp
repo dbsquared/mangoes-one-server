@@ -118,6 +118,17 @@ void Spell::SendLoot(ObjectGuid guid, LootType loottype, LockType lockType)
         return;
     }
 
+    // EffectOpenLock passes LOOT_SKINNING for every open-lock spell. That is
+    // correct for herbalism and mining (personal gathering), but a locked
+    // chest is shared loot: use LOOT_CORPSE so group loot rules (master loot
+    // in particular) still apply to its contents. This matches the ordinary
+    // right-click path in HandleLootOpcode, which already sends LOOT_CORPSE.
+    if (gameObjTarget && loottype == LOOT_SKINNING &&
+        lockType != LOCKTYPE_HERBALISM && lockType != LOCKTYPE_MINING)
+    {
+        loottype = LOOT_CORPSE;
+    }
+
     // Send loot
     ((Player*)m_caster)->SendLoot(guid, loottype);
 }
