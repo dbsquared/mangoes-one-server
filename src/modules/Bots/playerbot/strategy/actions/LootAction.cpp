@@ -329,7 +329,12 @@ bool StoreLootAction::Execute(Event event)
         p.read_skip<uint32>();  // randomPropertyId
         p >> lootslot_type;     // 0 = can get, 1 = look only, 2 = master get
 
-        if (lootslot_type != LOOT_SLOT_NORMAL)
+        // Quest items and other single-player loot are sent by the engine with
+        // slot type LOOT_SLOT_OWNER (4) instead of LOOT_SLOT_NORMAL (0); see
+        // LootView::operator<< in LootMgr.cpp. Accept both, otherwise the bot
+        // never takes quest items, the loot never empties, and the container
+        // stays stuck in the "being used" state.
+        if (lootslot_type != LOOT_SLOT_NORMAL && lootslot_type != LOOT_SLOT_OWNER)
   {
       continue;
   }
