@@ -145,10 +145,23 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recv_data)
         return;
     }
 
+    // Personal loot sources - gathering (mining/herbalism/skinning), fishing,
+    // disenchanting and prospecting - are created by and belong exclusively
+    // to the looting player, so they are exempt from group loot rules. They
+    // are detected by the real loot type kept in Loot::loot_type (before the
+    // wire rewrite to LOOT_PICKPOCKETING / LOOT_FISHING). Shared loot - chests
+    // and creature corpses, both LOOT_CORPSE - keeps group loot distribution.
+    bool isPersonalLoot = (loot->loot_type == LOOT_SKINNING ||
+                           loot->loot_type == LOOT_DISENCHANTING ||
+                           loot->loot_type == LOOT_PROSPECTING ||
+                           loot->loot_type == LOOT_FISHING ||
+                           loot->loot_type == LOOT_FISHING_FAIL ||
+                           loot->loot_type == LOOT_FISHINGHOLE);
+
     Group * group = player->GetGroup();
 
     /* Checking group conditions to be sure the player has the permissions to loot. */
-    if (group)
+    if (group && !isPersonalLoot)
     {
         Creature * pCreature = player->GetMap()->GetCreature(lguid);
         switch(group->GetLootMethod())

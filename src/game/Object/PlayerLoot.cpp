@@ -237,19 +237,33 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                             }
                         }
 
-                        if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && goInfo->chest.groupLootRules)
+                        // Master loot covers every chest, not only the ones flagged
+                        // groupLootRules. Ordinary chests still need the master list
+                        // and MASTER_PERMISSION so the leader can assign their items.
+                        // Herb/ore nodes are chest GOs too, but carry LOOT_SKINNING
+                        // and are personal, so they stay outside this block.
+                        bool const sharedChest = go->GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+                                                 loot_type != LOOT_SKINNING;
+
+                        if (sharedChest)
                         {
                             if (Group* group = go->GetGroupLootRecipient())
                             {
                                 switch (group->GetLootMethod())
                                 {
                                     case GROUP_LOOT:
-                                        group->GroupLoot(go, loot);
-                                        permission = ALL_PERMISSION;
+                                        if (goInfo->chest.groupLootRules)
+                                        {
+                                            group->GroupLoot(go, loot);
+                                            permission = ALL_PERMISSION;
+                                        }
                                         break;
                                     case NEED_BEFORE_GREED:
-                                        group->NeedBeforeGreed(go, loot);
-                                        permission = ALL_PERMISSION;
+                                        if (goInfo->chest.groupLootRules)
+                                        {
+                                            group->NeedBeforeGreed(go, loot);
+                                            permission = ALL_PERMISSION;
+                                        }
                                         break;
                                     case MASTER_LOOT:
                                         group->MasterLoot(go, loot);
@@ -265,7 +279,10 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                 go->SetLootState(GO_ACTIVATED);
             }
 
-            if (go->getLootState() == GO_ACTIVATED && go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules)
+            // Keep the master-loot view when the chest window is reopened,
+            // including ordinary chests without groupLootRules.
+            if (go->getLootState() == GO_ACTIVATED && go->GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+                loot_type != LOOT_SKINNING)
             {
                 if (Group* group = go->GetGroupLootRecipient())
                 {
@@ -275,7 +292,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                         {
                             permission = MASTER_PERMISSION;
                         }
-                        else
+                        else if (go->GetGOInfo()->chest.groupLootRules)
                         {
                             permission = ALL_PERMISSION;
                         }
