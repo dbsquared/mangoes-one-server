@@ -1,6 +1,5 @@
 #include "botpch.h"
 #include "../../playerbot.h"
-#include "../../GearEvaluator.h"
 #include "VendorAction.h"
 #include "../ItemVisitors.h"
 
@@ -11,8 +10,8 @@ namespace
     class SellJunkVisitor : public IterateItemsVisitor
     {
     public:
-        SellJunkVisitor(Player* bot, ObjectGuid vendorGuid, GearEvaluator* evaluator, uint32* whiteSold)
-            : bot(bot), vendorGuid(vendorGuid), evaluator(evaluator), whiteSold(whiteSold), sold(0) {}
+        SellJunkVisitor(Player* bot, ObjectGuid vendorGuid, uint32* whiteSold)
+            : bot(bot), vendorGuid(vendorGuid), whiteSold(whiteSold), sold(0) {}
 
         virtual bool Visit(Item* item)
         {
@@ -23,7 +22,10 @@ namespace
             }
 
             bool isGray = proto->Quality == ITEM_QUALITY_POOR;
-            bool isWhite = proto->Quality == ITEM_QUALITY_NORMAL;
+            // White equipment in the bags is not being worn, so it is vendor junk.
+            // Other white items (cloth, potions, recipes, ...) are left alone.
+            bool isWhite = proto->Quality == ITEM_QUALITY_NORMAL &&
+                (proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON);
             if (!isGray && !isWhite)
             {
                 return true;
@@ -39,13 +41,6 @@ namespace
                 return true;
             default:
                 break;
-            }
-
-            // White gear is only junk when the evaluator proves it is a clear
-            // downgrade compared with the item currently equipped.
-            if (isWhite && (!evaluator || !evaluator->IsCommonGearDowngrade(item)))
-            {
-                return true;
             }
 
             if (Creature* vendor = bot->GetMap()->GetAnyTypeCreature(vendorGuid))
@@ -69,7 +64,6 @@ namespace
     private:
         Player* bot;
         ObjectGuid vendorGuid;
-        GearEvaluator* evaluator;
         uint32* whiteSold;
         uint32 sold;
     };
@@ -175,7 +169,7 @@ bool VendorAction::Execute(Event event)
         out << " sold " << sold << " junk item(s)";
         if (whiteSold)
         {
-            out << " (" << whiteSold << " white gear downgrade(s))";
+            out << " (" << whiteSold << " white gear item(s))";
         }
     }
     if (repairCost)
@@ -193,10 +187,7 @@ bool VendorAction::Execute(Event event)
 
 uint32 VendorAction::SellJunk(Creature* vendor, uint32& whiteSold)
 {
-    GearEvaluator evaluator(ai);
-    evaluator.PrepareJunkScan();
-
-    SellJunkVisitor visitor(bot, vendor->GetObjectGuid(), &evaluator, &whiteSold);
+    SellJunkVisitor visitor(bot, vendor->GetObjectGuid(), &whiteSold);
     IterateItems(&visitor);
     return visitor.GetSoldCount();
 }
