@@ -1,5 +1,6 @@
 #include "botpch.h"
 #include "../../playerbot.h"
+#include "../../GearEvaluator.h"
 #include "VendorAction.h"
 #include "../ItemVisitors.h"
 
@@ -10,13 +11,20 @@ namespace
     class SellJunkVisitor : public IterateItemsVisitor
     {
     public:
-        SellJunkVisitor(Player* bot, ObjectGuid vendorGuid)
-            : bot(bot), vendorGuid(vendorGuid), sold(0) {}
+        SellJunkVisitor(Player* bot, ObjectGuid vendorGuid, GearEvaluator* evaluator, uint32* whiteSold)
+            : bot(bot), vendorGuid(vendorGuid), evaluator(evaluator), whiteSold(whiteSold), sold(0) {}
 
         virtual bool Visit(Item* item)
         {
             ItemPrototype const* proto = item->GetProto();
-            if (!proto || proto->Quality != ITEM_QUALITY_POOR)
+            if (!proto)
+            {
+                return true;
+            }
+
+            bool isGray = proto->Quality == ITEM_QUALITY_POOR;
+            bool isWhite = proto->Quality == ITEM_QUALITY_NORMAL;
+            if (!isGray && !isWhite)
             {
                 return true;
             }
@@ -33,6 +41,13 @@ namespace
                 break;
             }
 
+            // White gear is only junk when the evaluator proves it is a clear
+            // downgrade compared with the item currently equipped.
+            if (isWhite && (!evaluator || !evaluator->IsCommonGearDowngrade(item)))
+            {
+                return true;
+            }
+
             if (Creature* vendor = bot->GetMap()->GetAnyTypeCreature(vendorGuid))
             {
                 bot->SetFacingToObject(vendor);
@@ -42,6 +57,10 @@ namespace
             p << vendorGuid << item->GetObjectGuid() << uint32(item->GetCount());
             bot->GetSession()->HandleSellItemOpcode(p);
             ++sold;
+            if (isWhite && whiteSold)
+            {
+                ++*whiteSold;
+            }
             return true;
         }
 
@@ -50,6 +69,8 @@ namespace
     private:
         Player* bot;
         ObjectGuid vendorGuid;
+        GearEvaluator* evaluator;
+        uint32* whiteSold;
         uint32 sold;
     };
 
@@ -128,12 +149,12 @@ bool VendorAction::Execute(Event event)
         return false;
     }
 
-    uint32 sold = 0, repairCost = 0, bought = 0;
+    uint32 sold = 0, whiteSold = 0, repairCost = 0, bought = 0;
 
     if (vendor)
     {
         bot->SetFacingToObject(vendor);
-        sold = SellJunk(vendor);
+        sold = SellJunk(vendor, whiteSold);
         bought = RestockAmmo(vendor);
     }
     if (repairer)
@@ -152,6 +173,10 @@ bool VendorAction::Execute(Event event)
     if (sold)
     {
         out << " sold " << sold << " junk item(s)";
+        if (whiteSold)
+        {
+            out << " (" << whiteSold << " white gear downgrade(s))";
+        }
     }
     if (repairCost)
     {
@@ -166,9 +191,12 @@ bool VendorAction::Execute(Event event)
     return true;
 }
 
-uint32 VendorAction::SellJunk(Creature* vendor)
+uint32 VendorAction::SellJunk(Creature* vendor, uint32& whiteSold)
 {
-    SellJunkVisitor visitor(bot, vendor->GetObjectGuid());
+    GearEvaluator evaluator(ai);
+    evaluator.PrepareJunkScan();
+
+    SellJunkVisitor visitor(bot, vendor->GetObjectGuid(), &evaluator, &whiteSold);
     IterateItems(&visitor);
     return visitor.GetSoldCount();
 }
