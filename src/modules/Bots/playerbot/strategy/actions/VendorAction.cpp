@@ -11,8 +11,8 @@ namespace
     class SellJunkVisitor : public IterateItemsVisitor
     {
     public:
-        SellJunkVisitor(Player* bot, ObjectGuid vendorGuid, GearEvaluator* evaluator, uint32* whiteSold)
-            : bot(bot), vendorGuid(vendorGuid), evaluator(evaluator), whiteSold(whiteSold), sold(0) {}
+        SellJunkVisitor(Player* bot, ObjectGuid vendorGuid, uint32* whiteSold)
+            : bot(bot), vendorGuid(vendorGuid), whiteSold(whiteSold), sold(0) {}
 
         virtual bool Visit(Item* item)
         {
@@ -23,7 +23,10 @@ namespace
             }
 
             bool isGray = proto->Quality == ITEM_QUALITY_POOR;
-            bool isWhite = proto->Quality == ITEM_QUALITY_NORMAL;
+            // Anything still in the bags after the upgrade pass is not being worn.
+            // Only white weapons/armour are junk; cloth, potions and recipes stay.
+            bool isWhite = proto->Quality == ITEM_QUALITY_NORMAL &&
+                (proto->Class == ITEM_CLASS_ARMOR || proto->Class == ITEM_CLASS_WEAPON);
             if (!isGray && !isWhite)
             {
                 return true;
@@ -39,13 +42,6 @@ namespace
                 return true;
             default:
                 break;
-            }
-
-            // White gear is only junk when the evaluator proves it is a clear
-            // downgrade compared with the item currently equipped.
-            if (isWhite && (!evaluator || !evaluator->IsCommonGearDowngrade(item)))
-            {
-                return true;
             }
 
             if (Creature* vendor = bot->GetMap()->GetAnyTypeCreature(vendorGuid))
@@ -69,7 +65,6 @@ namespace
     private:
         Player* bot;
         ObjectGuid vendorGuid;
-        GearEvaluator* evaluator;
         uint32* whiteSold;
         uint32 sold;
     };
@@ -149,12 +144,12 @@ bool VendorAction::Execute(Event event)
         return false;
     }
 
-    uint32 sold = 0, whiteSold = 0, repairCost = 0, bought = 0;
+    uint32 sold = 0, whiteSold = 0, equipped = 0, repairCost = 0, bought = 0;
 
     if (vendor)
     {
         bot->SetFacingToObject(vendor);
-        sold = SellJunk(vendor, whiteSold);
+        sold = SellJunk(vendor, whiteSold, equipped);
         bought = RestockAmmo(vendor);
     }
     if (repairer)
@@ -162,20 +157,24 @@ bool VendorAction::Execute(Event event)
         repairCost = Repair(repairer);
     }
 
-    if (!sold && !repairCost && !bought)
+    if (!sold && !equipped && !repairCost && !bought)
     {
-        ai->TellMaster("Vendor: nothing to sell, repair or restock at this merchant.");
+        ai->TellMaster("Vendor: nothing to equip, sell, repair or restock at this merchant.");
         return true;
     }
 
     ostringstream out;
     out << "Vendor run:";
+    if (equipped)
+    {
+        out << " equipped " << equipped << " upgrade(s)";
+    }
     if (sold)
     {
         out << " sold " << sold << " junk item(s)";
         if (whiteSold)
         {
-            out << " (" << whiteSold << " white gear downgrade(s))";
+            out << " (" << whiteSold << " white gear item(s))";
         }
     }
     if (repairCost)
@@ -191,12 +190,42 @@ bool VendorAction::Execute(Event event)
     return true;
 }
 
-uint32 VendorAction::SellJunk(Creature* vendor, uint32& whiteSold)
+uint32 VendorAction::SellJunk(Creature* vendor, uint32& whiteSold, uint32& equipped)
 {
-    GearEvaluator evaluator(ai);
-    evaluator.PrepareJunkScan();
+    // Equip anything better from the bags first, using the same evaluator as ~gear.
+    // Items that get equipped are no longer in the bags, so the sweep below can sell
+    // the white gear the bot decided not to wear.
+    if (!bot->IsInCombat() && !bot->IsNonMeleeSpellCasted(false))
+    {
+        GearEvaluator evaluator(ai);
+        std::list<GearSwap> swaps;
+        evaluator.Evaluate(swaps);
 
-    SellJunkVisitor visitor(bot, vendor->GetObjectGuid(), &evaluator, &whiteSold);
+        for (std::list<GearSwap>::iterator i = swaps.begin(); i != swaps.end(); ++i)
+        {
+            GearSwap& swap = *i;
+            if (!swap.autoSwap || !swap.to || !swap.to->GetProto() || swap.to->IsEquipped())
+            {
+                continue;
+            }
+
+            Item* item = swap.to;
+            uint16 src = (uint16(item->GetBagSlot()) << 8) | item->GetSlot();
+            uint16 dst = ((uint16)INVENTORY_SLOT_BAG_0 << 8) | swap.slot;
+            bot->SwapItem(src, dst);
+
+            Item* now = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, swap.slot);
+            if (now == item || item->IsEquipped())
+            {
+                ++equipped;
+                sLog.outString("playerbot vendor: %s equips %s (%s slot %u)",
+                    bot->GetName(), item->GetProto()->Name1,
+                    swap.from ? swap.from->GetProto()->Name1 : "-", uint32(swap.slot));
+            }
+        }
+    }
+
+    SellJunkVisitor visitor(bot, vendor->GetObjectGuid(), &whiteSold);
     IterateItems(&visitor);
     return visitor.GetSoldCount();
 }

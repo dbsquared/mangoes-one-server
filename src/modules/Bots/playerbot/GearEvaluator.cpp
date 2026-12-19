@@ -1014,7 +1014,7 @@ void GearEvaluator::AddSwap(std::list<GearSwap>& swaps, uint8 slot, Item* from, 
     swaps.push_back(swap);
 }
 
-void GearEvaluator::PrepareJunkScan()
+void GearEvaluator::Evaluate(std::list<GearSwap>& swaps)
 {
     liveLoadout.clear();
     cache.clear();
@@ -1031,101 +1031,6 @@ void GearEvaluator::PrepareJunkScan()
     SnapshotLive();
     liveGear = SumStats(liveLoadout);
     liveMetrics = BuildMetrics(liveLoadout);
-}
-
-bool GearEvaluator::IsCommonGearDowngrade(Item* item)
-{
-    ItemPrototype const* proto = item ? item->GetProto() : NULL;
-    if (!proto)
-    {
-        return false;
-    }
-
-    if (proto->Quality != ITEM_QUALITY_NORMAL)
-    {
-        return false;
-    }
-
-    if (proto->Class != ITEM_CLASS_ARMOR && proto->Class != ITEM_CLASS_WEAPON)
-    {
-        return false;
-    }
-
-    // Trinket procs and set bonuses are not measurable from raw stats.
-    if (proto->InventoryType == INVTYPE_TRINKET || proto->ItemSet != 0)
-    {
-        return false;
-    }
-
-    // Quest starters and temporary loot are never treated as vendor junk.
-    if (proto->StartQuest != 0 || item->HasTemporaryLoot())
-    {
-        return false;
-    }
-
-    if (!HasProficiency(proto))
-    {
-        return false;
-    }
-
-    std::vector<uint8> slots = SlotsFor(proto);
-    if (slots.empty())
-    {
-        return false;
-    }
-
-    bool compared = false;
-    for (std::vector<uint8>::iterator s = slots.begin(); s != slots.end(); ++s)
-    {
-        uint8 slot = *s;
-
-        // A two-hander clears the off hand, so CanEquipItem on the main hand
-        // is too strict here. Other slots must pass the normal equip check.
-        if (proto->InventoryType != INVTYPE_2HWEAPON && !ValidateSlot(item, slot))
-        {
-            continue;
-        }
-
-        Item* current = liveLoadout.count(slot) ? liveLoadout[slot] : NULL;
-        if (!current || !current->GetProto())
-        {
-            // An empty slot may still need this item, so it is not junk.
-            return false;
-        }
-
-        if (current->GetEntry() == item->GetEntry())
-        {
-            return false;
-        }
-
-        if (proto->ItemLevel > current->GetProto()->ItemLevel)
-        {
-            return false;
-        }
-
-        std::map<uint8, Item*> config = liveLoadout;
-        config[slot] = item;
-        if (proto->InventoryType == INVTYPE_2HWEAPON)
-        {
-            config.erase(EQUIPMENT_SLOT_OFFHAND);
-        }
-
-        GearMetrics toMetrics = BuildMetrics(config);
-        float gain = WeightedGain(liveMetrics, toMetrics);
-        if (gain > -GEAR_SCORE_TIE)
-        {
-            return false;
-        }
-
-        compared = true;
-    }
-
-    return compared;
-}
-
-void GearEvaluator::Evaluate(std::list<GearSwap>& swaps)
-{
-    PrepareJunkScan();
 
     // Candidate items from the bags, grouped by the slot they can go into
     std::vector<Item*> items;

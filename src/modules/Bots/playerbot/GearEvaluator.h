@@ -84,11 +84,6 @@ namespace ai
         // Scan and fill in the swap plan, in evaluation order
         void Evaluate(std::list<GearSwap>& swaps);
 
-        // Snapshot the live loadout once before a batch of vendor junk checks.
-        void PrepareJunkScan();
-        // True when a white/common item is clearly worse than the equipped gear.
-        bool IsCommonGearDowngrade(Item* item);
-
         // Stat delta text, e.g. "Strength+8, Stamina-4"
         std::string FormatStats(GearStats const& delta) const;
         // Sheet delta text, e.g. "Damage+1.7%, Effective HP-0.3%"
