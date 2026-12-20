@@ -278,59 +278,27 @@ namespace
         return map;
     }
 
-    // Professions whose items the bot keeps because it learned them, including
-    // the refining professions fed by its gathering profession.
+    // Professions whose items the bot keeps because it learned them. Only the
+    // professions actually learned count: a miner keeps ore (smelting is part
+    // of mining) but not the bars it smelts, as only blacksmithing and
+    // engineering consume those.
     uint32 BotClaimedProfessions(Player* bot)
     {
+        uint32 const skills[] =
+        {
+            SKILL_TAILORING, SKILL_LEATHERWORKING, SKILL_ENGINEERING,
+            SKILL_BLACKSMITHING, SKILL_ALCHEMY, SKILL_ENCHANTING, SKILL_FISHING,
+            SKILL_FIRST_AID, SKILL_COOKING, SKILL_MINING, SKILL_HERBALISM,
+            SKILL_SKINNING
+        };
+
         uint32 mask = 0;
-        if (bot->GetSkillValue(SKILL_TAILORING) > 0)
+        for (uint32 i = 0; i < sizeof(skills) / sizeof(skills[0]); ++i)
         {
-            mask |= ProfessionBit(SKILL_TAILORING);
-        }
-        if (bot->GetSkillValue(SKILL_LEATHERWORKING) > 0)
-        {
-            mask |= ProfessionBit(SKILL_LEATHERWORKING);
-        }
-        if (bot->GetSkillValue(SKILL_ENGINEERING) > 0)
-        {
-            mask |= ProfessionBit(SKILL_ENGINEERING);
-        }
-        if (bot->GetSkillValue(SKILL_BLACKSMITHING) > 0)
-        {
-            mask |= ProfessionBit(SKILL_BLACKSMITHING);
-        }
-        if (bot->GetSkillValue(SKILL_ALCHEMY) > 0)
-        {
-            mask |= ProfessionBit(SKILL_ALCHEMY);
-        }
-        if (bot->GetSkillValue(SKILL_ENCHANTING) > 0)
-        {
-            mask |= ProfessionBit(SKILL_ENCHANTING);
-        }
-        if (bot->GetSkillValue(SKILL_FISHING) > 0)
-        {
-            mask |= ProfessionBit(SKILL_FISHING);
-        }
-        if (bot->GetSkillValue(SKILL_FIRST_AID) > 0)
-        {
-            mask |= ProfessionBit(SKILL_FIRST_AID);
-        }
-        if (bot->GetSkillValue(SKILL_COOKING) > 0)
-        {
-            mask |= ProfessionBit(SKILL_COOKING);
-        }
-        if (bot->GetSkillValue(SKILL_MINING) > 0)
-        {
-            mask |= ProfessionBit(SKILL_MINING) | ProfessionBit(SKILL_BLACKSMITHING) |
-                    ProfessionBit(SKILL_ENGINEERING);
-        }
-        if (bot->GetSkillValue(SKILL_SKINNING) > 0)
-        {
-            mask |= ProfessionBit(SKILL_SKINNING) | ProfessionBit(SKILL_LEATHERWORKING);
-        }
-        if (bot->GetSkillValue(SKILL_HERBALISM) > 0)
-        {
-            mask |= ProfessionBit(SKILL_HERBALISM) | ProfessionBit(SKILL_ALCHEMY);
+            if (bot->GetSkillValue(skills[i]) > 0)
+            {
+                mask |= ProfessionBit(skills[i]);
+            }
         }
         return mask;
     }
