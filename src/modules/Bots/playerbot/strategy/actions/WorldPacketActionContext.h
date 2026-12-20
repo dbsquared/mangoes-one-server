@@ -38,6 +38,7 @@ namespace ai
             creators["tell not enough reputation"] = &WorldPacketActionContext::tell_not_enough_reputation;
             creators["tell cannot equip"] = &WorldPacketActionContext::tell_cannot_equip;
             creators["talk to quest giver"] = &WorldPacketActionContext::turn_in_quest;
+            creators["turn in nearby quests"] = &WorldPacketActionContext::turn_in_nearby_quests;
             creators["accept quest"] = &WorldPacketActionContext::accept_quest;
             creators["accept all quests"] = &WorldPacketActionContext::accept_all_quests;
             // Takes every quest the giver offers that is neither grey nor already taken, and whispers
@@ -98,6 +99,7 @@ namespace ai
         static Action* tell_not_enough_reputation(PlayerbotAI* ai) { return new TellMasterAction(ai, "Not enough reputation"); }
         static Action* tell_cannot_equip(PlayerbotAI* ai) { return new InventoryChangeFailureAction(ai); }
         static Action* turn_in_quest(PlayerbotAI* ai) { return new TalkToQuestGiverAction(ai); }
+        static Action* turn_in_nearby_quests(PlayerbotAI* ai) { return new TurnInNearbyQuestsAction(ai); }
         static Action* accept_quest(PlayerbotAI* ai) { return new AcceptQuestAction(ai); }
         static Action* accept_all_quests(PlayerbotAI* ai) { return new AcceptAllQuestsAction(ai); }
         static Action* accept_quests(PlayerbotAI* ai) { return new AcceptQuestsAction(ai); }
