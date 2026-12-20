@@ -37,6 +37,13 @@ void DefaultQuestStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "complete quest",
         NextAction::array(0, new NextAction("talk to quest giver", relevance), NULL)));
+
+    // Periodically turn in finished quests at quest givers the bot is already
+    // standing next to, without waiting for the master to click first. Low
+    // relevance keeps follow/combat behaviour ahead of this.
+    triggers.push_back(new TriggerNode(
+        "often",
+        NextAction::array(0, new NextAction("turn in nearby quests", 1.0f), NULL)));
 }
 
 DefaultQuestStrategy::DefaultQuestStrategy(PlayerbotAI* ai) : QuestStrategy(ai)

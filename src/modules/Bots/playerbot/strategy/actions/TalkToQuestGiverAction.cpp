@@ -373,3 +373,136 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, WorldObject* 
         }
     }
 }
+
+bool TurnInNearbyQuestsAction::Execute(Event event)
+{
+    // Find a nearby quest giver that has at least one finished quest ready to
+    // turn in. Only quest givers already within interaction range are handled:
+    // the bot does not walk over on its own, so this never fights the follow
+    // or combat movement logic. The master-driven "talk to quest giver" path
+    // is unchanged.
+    list<ObjectGuid> gameObjects = AI_VALUE(list<ObjectGuid>, "nearest game objects");
+    for (list<ObjectGuid>::iterator i = gameObjects.begin(); i != gameObjects.end(); ++i)
+    {
+        GameObject* go = ai->GetGameObject(*i);
+        if (!go || go->GetGoType() != GAMEOBJECT_TYPE_QUESTGIVER)
+        {
+            continue;
+        }
+        if (bot->GetDistance(go) > INTERACTION_DISTANCE)
+        {
+            continue;
+        }
+        if (ProcessQuestsIfReady(go))
+        {
+            return true;
+        }
+    }
+
+    list<ObjectGuid> npcs = AI_VALUE(list<ObjectGuid>, "nearest npcs");
+    for (list<ObjectGuid>::iterator i = npcs.begin(); i != npcs.end(); ++i)
+    {
+        Creature* creature = ai->GetCreature(*i);
+        if (!creature || !creature->isQuestGiver())
+        {
+            continue;
+        }
+        if (bot->GetDistance(creature) > INTERACTION_DISTANCE)
+        {
+            continue;
+        }
+        if (ProcessQuestsIfReady(creature))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool TurnInNearbyQuestsAction::ProcessQuestsIfReady(WorldObject* questGiver)
+{
+    ObjectGuid guid = questGiver->GetObjectGuid();
+    bot->SetSelectionGuid(guid);
+    bot->PrepareQuestMenu(guid);
+
+    QuestMenu& questMenu = bot->PlayerTalkClass->GetQuestMenu();
+    bool turnedIn = false;
+    for (uint32 i = 0; i < questMenu.MenuItemCount(); ++i)
+    {
+        QuestMenuItem const& menuItem = questMenu.GetItem(i);
+        Quest const* quest = sObjectMgr.GetQuestTemplate(menuItem.m_qId);
+        if (!quest)
+        {
+            continue;
+        }
+        if (bot->GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_COMPLETE ||
+            bot->GetQuestRewardStatus(quest->GetQuestId()))
+        {
+            continue;
+        }
+
+        // Reuse the exact same reward handling the master-driven path uses:
+        // single-reward quests are completed automatically, multi-reward ones
+        // go through the selector / pending-number reply, with flood control.
+        ProcessQuest(quest, questGiver);
+        turnedIn = true;
+    }
+
+    // A giver can also offer a quest that is ready to take but not yet
+    // accepted (e.g. the Mysterious Red Crystal offering 4813 once 4812 was
+    // handed in). Accept whatever is on offer now, independent of whether a
+    // turn-in happened above: the bot only needs to open the giver's dialog
+    // and take the quest shown there.
+    AcceptAvailableQuests(questGiver);
+
+    return turnedIn;
+}
+
+void TalkToQuestGiverAction::ProcessQuestsDone(WorldObject* questGiver)
+{
+    // Called by QuestAction::ProcessQuests at the end of every master-driven
+    // conversation. Accept whatever the giver offers that is ready to take,
+    // so the "talk to quest giver" path behaves just like the proactive one.
+    AcceptAvailableQuests(questGiver);
+}
+
+void TalkToQuestGiverAction::AcceptAvailableQuests(WorldObject* questGiver)
+{
+    ObjectGuid guid = questGiver->GetObjectGuid();
+    bot->PrepareQuestMenu(guid);
+    QuestMenu& afterMenu = bot->PlayerTalkClass->GetQuestMenu();
+    for (uint32 i = 0; i < afterMenu.MenuItemCount(); ++i)
+    {
+        Quest const* quest = sObjectMgr.GetQuestTemplate(afterMenu.GetItem(i).m_qId);
+        if (!quest)
+        {
+            continue;
+        }
+        // PrepareQuestMenu lists a takeable quest as QUEST_STATUS_NONE
+        // (see Player::PrepareQuestMenu); accept both that and AVAILABLE.
+        QuestStatus status = bot->GetQuestStatus(quest->GetQuestId());
+        if (status != QUEST_STATUS_NONE && status != QUEST_STATUS_AVAILABLE)
+        {
+            continue;
+        }
+        if (IsTrivialQuest(quest))
+        {
+            continue;
+        }
+
+        string reason;
+        if (AcceptQuest(quest, guid.GetRawValue(), reason))
+        {
+            ostringstream out;
+            out << "Accepted " << chat->formatQuest(quest);
+            ai->TellMaster(out);
+        }
+        else if (!reason.empty() && !RecentlyReported(guid.GetRawValue(), quest->GetQuestId()))
+        {
+            ostringstream out;
+            out << "Cannot take " << chat->formatQuest(quest) << ": " << reason;
+            ai->TellMaster(out);
+        }
+    }
+}
