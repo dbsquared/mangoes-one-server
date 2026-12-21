@@ -219,19 +219,73 @@ namespace
         }
     }
 
+    // Gathering professions only gather raw resources; what they refine (the
+    // bars a miner smelts) is a material for the crafting professions.
+    bool IsGatheringProfession(uint32 skill)
+    {
+        return skill == SKILL_MINING || skill == SKILL_HERBALISM ||
+               skill == SKILL_SKINNING || skill == SKILL_FISHING;
+    }
+
+    // Item ids created by profession spells (bars, ammunition, ...).
+    std::set<uint32> const& CraftedItems()
+    {
+        static std::set<uint32> items;
+        static bool built = false;
+        if (built)
+        {
+            return items;
+        }
+        built = true;
+
+        for (uint32 row = 0; row < sSkillLineAbilityStore.GetNumRows(); ++row)
+        {
+            SkillLineAbilityEntry const* ability = sSkillLineAbilityStore.LookupEntry(row);
+            if (!ability || !ProfessionBit(ability->SkillLine))
+            {
+                continue;
+            }
+
+            SpellEntry const* spell = sSpellStore.LookupEntry(ability->Spell);
+            if (!spell)
+            {
+                continue;
+            }
+
+            for (uint32 e = 0; e < MAX_EFFECT_INDEX; ++e)
+            {
+                if (spell->Effect[e] == SPELL_EFFECT_CREATE_ITEM && spell->EffectItemType[e])
+                {
+                    items.insert(spell->EffectItemType[e]);
+                }
+            }
+        }
+        return items;
+    }
+
     // Item id -> professions that consume it as a reagent, built once from the
     // skill line abilities of every profession spell (and the spells they
-    // trigger, as recipes commonly craft through a triggered spell).
+    // trigger, as recipes commonly craft through a triggered spell). A
+    // gathering profession does not claim the items it refines itself, so a
+    // miner keeps ore (reagent of smelting) but not the bars it smelts.
     typedef std::map<uint32, uint32> ItemProfessionMap;
 
-    void AddSpellReagents(SpellEntry const* spell, uint32 bit, ItemProfessionMap& map)
+    void AddSpellReagents(SpellEntry const* spell, uint32 bit, bool skipCrafted,
+                          ItemProfessionMap& map)
     {
+        std::set<uint32> const& crafted = CraftedItems();
         for (uint32 i = 0; i < MAX_SPELL_REAGENTS; ++i)
         {
-            if (spell->Reagent[i] > 0)
+            int32 reagent = spell->Reagent[i];
+            if (reagent <= 0)
             {
-                map[uint32(spell->Reagent[i])] |= bit;
+                continue;
             }
+            if (skipCrafted && crafted.find(uint32(reagent)) != crafted.end())
+            {
+                continue;
+            }
+            map[uint32(reagent)] |= bit;
         }
     }
 
@@ -265,13 +319,14 @@ namespace
                 continue;
             }
 
-            AddSpellReagents(spell, bit, map);
+            bool skipCrafted = IsGatheringProfession(ability->SkillLine);
+            AddSpellReagents(spell, bit, skipCrafted, map);
             for (uint32 e = 0; e < MAX_EFFECT_INDEX; ++e)
             {
                 SpellEntry const* triggered = sSpellStore.LookupEntry(spell->EffectTriggerSpell[e]);
                 if (triggered)
                 {
-                    AddSpellReagents(triggered, bit, map);
+                    AddSpellReagents(triggered, bit, skipCrafted, map);
                 }
             }
         }
@@ -303,15 +358,46 @@ namespace
         return mask;
     }
 
-    // Item ids that appear as reagents in the spells the bot knows. These stay
-    // with the bot even when no profession claims them (class reagents such as
-    // Ankh or Flash Powder, and reagents of its own recipes).
+    // Spell ids that belong to a profession skill line (recipes, smelting,
+    // ...). Their reagents are already handled by the profession map above;
+    // only ordinary spells (class abilities with reagent costs such as Ankh or
+    // Flash Powder) need the extra protection of CollectBotSpellReagents().
+    std::set<uint32> const& ProfessionSpells()
+    {
+        static std::set<uint32> spells;
+        static bool built = false;
+        if (built)
+        {
+            return spells;
+        }
+        built = true;
+
+        for (uint32 row = 0; row < sSkillLineAbilityStore.GetNumRows(); ++row)
+        {
+            SkillLineAbilityEntry const* ability = sSkillLineAbilityStore.LookupEntry(row);
+            if (ability && ProfessionBit(ability->SkillLine))
+            {
+                spells.insert(ability->Spell);
+            }
+        }
+        return spells;
+    }
+
+    // Item ids that appear as reagents in the non-profession spells the bot
+    // knows. These stay with the bot even when no profession claims them
+    // (class reagents such as Ankh or Flash Powder).
     void CollectBotSpellReagents(Player* bot, std::set<uint32>& reagents)
     {
+        std::set<uint32> const& professionSpells = ProfessionSpells();
         PlayerSpellMap const& spells = bot->GetSpellMap();
         for (PlayerSpellMap::const_iterator itr = spells.begin(); itr != spells.end(); ++itr)
         {
             if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled)
+            {
+                continue;
+            }
+
+            if (professionSpells.find(itr->first) != professionSpells.end())
             {
                 continue;
             }
