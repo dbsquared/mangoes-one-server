@@ -83,9 +83,11 @@ namespace ai
             creators["ready"] = &ChatTriggerContext::ready_check;
             creators["debug"] = &ChatTriggerContext::debug;
             creators["cs"] = &ChatTriggerContext::cs;
+            creators["resources"] = &ChatTriggerContext::resources;
         }
 
     private:
+        static Trigger* resources(PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "resources"); }
         static Trigger* cs(PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "cs"); }
         static Trigger* debug(PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "debug"); }
         static Trigger* go(PlayerbotAI* ai) { return new ChatCommandTrigger(ai, "go"); }

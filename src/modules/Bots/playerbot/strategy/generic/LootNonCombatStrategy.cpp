@@ -29,6 +29,10 @@ void GatherStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "timer",
         NextAction::array(0, new NextAction("add gathering loot", 2.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "timer",
+        NextAction::array(0, new NextAction("resources", 1.5f), NULL)));
 }
 
 void RevealStrategy::InitTriggers(std::list<TriggerNode*> &triggers)

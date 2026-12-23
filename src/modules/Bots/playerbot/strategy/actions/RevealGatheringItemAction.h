@@ -13,4 +13,11 @@ namespace ai
         virtual bool Execute(Event event);
     };
 
+    class ResourceReportAction : public Action {
+    public:
+        ResourceReportAction(PlayerbotAI* ai) : Action(ai, "resources") {}
+
+        virtual bool Execute(Event event);
+    };
+
 }
