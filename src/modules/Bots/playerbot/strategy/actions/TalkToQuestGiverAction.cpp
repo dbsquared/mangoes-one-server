@@ -263,6 +263,9 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, WorldObject* 
         item.subClass = proto->SubClass;
         item.inventoryType = proto->InventoryType;
         item.foodType = proto->FoodType;
+        item.itemLevel = proto->ItemLevel;
+        item.sellPrice = proto->SellPrice;
+        item.name = proto->Name1 ? proto->Name1 : "";
         item.armor = proto->Armor;
         item.allowableClass = proto->AllowableClass;
         item.allowableRace = proto->AllowableRace;
@@ -351,14 +354,26 @@ void TalkToQuestGiverAction::AskToSelectReward(Quest const* quest, WorldObject* 
             bot->RewardQuest(quest, index, questGiver, false);
 
             ostringstream pick;
-            pick << "[RewardAuto] " << chat->formatQuest(quest)
-                 << " picked " << chat->formatItem(item)
-                 << " [score " << shownScore << ", by "
-                 << (decision.reason == questreward::REASON_DEFAULT
-                        ? "class default branch" : "current talent branch")
-                 << "; spec " << questreward::TabName(cls, decision.specTab)
-                 << "/" << questreward::RoleName(decision.role)
-                 << "] -> rewarded and completed";
+            if (decision.reason == questreward::REASON_VALUE)
+            {
+                pick << "[RewardAuto] " << chat->formatQuest(quest)
+                     << " picked " << chat->formatItem(item)
+                     << " [no usable reward: item level " << item->ItemLevel
+                     << ", sell price " << item->SellPrice
+                     << ", name " << (item->Name1 ? item->Name1 : "")
+                     << "] -> rewarded and completed";
+            }
+            else
+            {
+                pick << "[RewardAuto] " << chat->formatQuest(quest)
+                     << " picked " << chat->formatItem(item)
+                     << " [score " << shownScore << ", by "
+                     << (decision.reason == questreward::REASON_DEFAULT
+                            ? "class default branch" : "current talent branch")
+                     << "; spec " << questreward::TabName(cls, decision.specTab)
+                     << "/" << questreward::RoleName(decision.role)
+                     << "] -> rewarded and completed";
+            }
             ai->TellMaster(pick);
             out << "Completed";
         }
