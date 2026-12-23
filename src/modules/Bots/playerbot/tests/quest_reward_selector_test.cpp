@@ -144,13 +144,15 @@ namespace
             }
 
             TestItem item;
-            memset(&item, 0, sizeof(item));
             item.base.itemId = (uint32)strtoul(field[0].c_str(), NULL, 10);
             item.base.itemClass = (uint32)strtoul(field[1].c_str(), NULL, 10);
             item.base.subClass = (uint32)strtoul(field[2].c_str(), NULL, 10);
             item.base.inventoryType = (uint32)strtoul(field[3].c_str(), NULL, 10);
             item.base.armor = (uint32)strtoul(field[4].c_str(), NULL, 10);
             item.base.foodType = (uint32)strtoul(field[33].c_str(), NULL, 10);
+            item.base.itemLevel = (uint32)strtoul(field[34].c_str(), NULL, 10);
+            item.base.sellPrice = (uint32)strtoul(field[35].c_str(), NULL, 10);
+            item.base.name = field.size() > 36 ? field[36] : std::string();
             item.base.allowableClass = (uint32)strtoul(field[5].c_str(), NULL, 10);
             item.base.allowableRace = (uint32)strtoul(field[6].c_str(), NULL, 10);
             item.base.requiredLevel = (uint32)strtoul(field[7].c_str(), NULL, 10);
@@ -291,7 +293,21 @@ namespace
         }
         bool trivialPick = (usableCount == 1) || (usableCount > 1 && allNonEquip);
 
-        if (decision.chosen >= 0)
+        if (usableCount == 0 && !list.empty())
+        {
+            // Nothing wearable: pick the most valuable item instead of asking.
+            int expected = 0;
+            for (size_t i = 1; i < list.size(); ++i)
+            {
+                if (BetterFallbackValue(list[i], list[expected]))
+                {
+                    expected = (int)i;
+                }
+            }
+            Check(decision.chosen == expected, where + ": fallback should pick the best value item");
+            Check(decision.reason == REASON_VALUE, where + ": fallback reason mismatch");
+        }
+        else if (decision.chosen >= 0)
         {
             int chosen = decision.chosen;
             Check(choices[chosen].usable, where + ": chose an unusable item");
@@ -351,6 +367,7 @@ namespace
         else
         {
             Check(decision.reason == REASON_NONE, where + ": no choice but reason set");
+            Check(usableCount != 0, where + ": asked although all rewards are unusable");
             Check(usableCount != 1, where + ": asked although exactly one item is usable");
             Check(!(usableCount > 1 && allNonEquip),
                   where + ": asked although all usable rewards are non-equipment");
@@ -371,7 +388,6 @@ namespace
                   float dmgMin, float dmgMax, uint32 delay)
     {
         Item item;
-        memset(&item, 0, sizeof(item));
         item.itemId = id;
         item.itemClass = itemClass;
         item.subClass = subClass;
@@ -480,13 +496,53 @@ namespace
             Check(d.chosen == -1 && d.reason == REASON_NONE, "crafted: identical items ask the master");
         }
 
-        // Nothing wearable: ask the master.
+        // Nothing wearable: pick by item level, then sell price, then name.
         {
+            Item plate = MakeItem(1, ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_PLATE, 40, 0, 0, 0, 0, 0, 0, 0);
+            Item leather = MakeItem(2, ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_LEATHER, 20, 0, 0, 0, 0, 0, 0, 0);
+            plate.itemLevel = 22;
+            plate.sellPrice = 10;
+            plate.name = "Shucking Gloves";
+            leather.itemLevel = 20;
+            leather.sellPrice = 999;
+            leather.name = "Crustacean Boots";
+
             std::vector<Item> list;
-            list.push_back(MakeItem(1, ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_PLATE, 40, 0, 0, 0, 0, 0, 0, 0));
-            list.push_back(MakeItem(2, ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_LEATHER, 20, 0, 0, 0, 0, 0, 0, 0));
+            list.push_back(plate);
+            list.push_back(leather);
+            Item& p = list[0];
+            Item& l = list[1];
+
             Decision d = Decide(list, MakeContext(CLASS_MAGE, 1, -1, 70));
-            Check(d.chosen == -1, "crafted: all rewards unusable");
+            Check(d.chosen == 0 && d.reason == REASON_VALUE,
+                  "crafted: unusable fallback prefers higher item level");
+
+            l.itemLevel = 22;
+            d = Decide(list, MakeContext(CLASS_MAGE, 1, -1, 70));
+            Check(d.chosen == 1 && d.reason == REASON_VALUE,
+                  "crafted: unusable fallback prefers higher sell price at equal item level");
+
+            l.sellPrice = 10;
+            d = Decide(list, MakeContext(CLASS_MAGE, 1, -1, 70));
+            Check(d.chosen == 1,
+                  "crafted: unusable fallback picks alphabetically earlier name (Crustacean < Shucking)");
+
+            l.name = "shucking gloves";
+            d = Decide(list, MakeContext(CLASS_MAGE, 1, -1, 70));
+            Check(d.chosen == 0,
+                  "crafted: unusable fallback name compare is case-insensitive");
+
+            l.name = "Beta Leather";
+            p.name = "Alpha Plate";
+            d = Decide(list, MakeContext(CLASS_MAGE, 1, -1, 70));
+            Check(d.chosen == 0, "crafted: unusable fallback picks Alpha before Beta");
+
+            std::vector<Item> reversed;
+            reversed.push_back(l);
+            reversed.push_back(p);
+            d = Decide(reversed, MakeContext(CLASS_MAGE, 1, -1, 70));
+            Check(d.chosen == 1 && d.reason == REASON_VALUE,
+                  "crafted: unusable fallback is order independent");
         }
 
         // A zero-score consumable does not beat wearable armor.
@@ -595,6 +651,7 @@ int main(int argc, char** argv)
     long long evaluations = 0;
     long long currentPicks = 0;
     long long defaultPicks = 0;
+    long long valuePicks = 0;
     long long asks = 0;
     std::map<std::string, long long> askByClass;
 
@@ -658,9 +715,13 @@ int main(int argc, char** argv)
                         {
                             ++currentPicks;
                         }
-                        else
+                        else if (d.reason == REASON_DEFAULT)
                         {
                             ++defaultPicks;
+                        }
+                        else
+                        {
+                            ++valuePicks;
                         }
                     }
                     else
@@ -689,7 +750,8 @@ int main(int argc, char** argv)
                                << list.size() << "," << usableCount << ","
                                << (d.chosen >= 0 ? (int)list[d.chosen].itemId : 0) << ","
                                << (d.reason == REASON_CURRENT ? "current" :
-                                   d.reason == REASON_DEFAULT ? "default" : "ask") << ","
+                                   d.reason == REASON_DEFAULT ? "default" :
+                                   d.reason == REASON_VALUE ? "value" : "ask") << ","
                                << score << ","
                                << (d.chosen >= 0 && d.choices[d.chosen].usable ? 1 : 0) << "\n";
                     }
@@ -703,6 +765,7 @@ int main(int argc, char** argv)
               << " evaluations=" << evaluations << "\n";
     std::cout << "picked_current=" << currentPicks
               << " picked_default=" << defaultPicks
+              << " picked_value=" << valuePicks
               << " asked_master=" << asks << "\n";
     for (std::map<std::string, long long>::iterator i = askByClass.begin(); i != askByClass.end(); ++i)
     {
