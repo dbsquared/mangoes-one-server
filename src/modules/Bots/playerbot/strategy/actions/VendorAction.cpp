@@ -8,28 +8,53 @@ using namespace ai;
 
 namespace
 {
-    // Profession tools are kept even when white and unused: a skinning knife,
-    // mining pick or fishing pole is useless to sell and needed for gathering.
+    // Profession tools stay in the bags even when white and unused. The core
+    // tool slots carry a TotemCategory entry (skinning knives, rods, picks,
+    // alchemy stones, blacksmith hammers and engineering tools). Shaman totems
+    // also use TotemCategory and are deliberately not treated as tools.
     static bool IsProfessionTool(ItemPrototype const* proto)
     {
-        if (!proto || proto->Class != ITEM_CLASS_WEAPON)
+        if (!proto)
         {
             return false;
         }
 
         // All fishing poles share the dedicated weapon subclass.
-        if (proto->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
+        if (proto->Class == ITEM_CLASS_WEAPON &&
+            proto->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
         {
             return true;
         }
 
-        // Skinning knives and mining picks have no spell or skill marker, so they
-        // are matched by entry. Ryedol's Lucky Pick is an alternate mining pick.
+        switch (proto->TotemCategory)
+        {
+        case TC_SKINNING_SKIFE:     // Skinning knife
+        case TC_COPPER_ROD:         // Enchanting rod
+        case TC_SILVER_ROD:         // Enchanting rod
+        case TC_GOLDEN_ROD:         // Enchanting rod
+        case TC_TRUESILVER_ROD:     // Enchanting rod
+        case TC_ARCANITE_ROD:       // Enchanting rod
+        case TC_MINING_PICK:        // Mining pick
+        case TC_PHILOSOPHERS_STONE: // Alchemy stone
+        case TC_BLACKSMITH_HAMMER:  // Blacksmith hammer
+        case TC_ARCLIGHT_SPANNER:   // Engineering wrench
+        case TC_GYROMATIC_MA:       // Engineering adjustor
+        case TC_FEL_IRON_ROD:       // Enchanting rod
+        case TC_ADAMANTITE_ROD:     // Enchanting rod
+        case TC_ETERNIUM_ROD:       // Enchanting rod
+            return true;
+        default:
+            break;
+        }
+
+        // Tools that have no TotemCategory entry in the item data.
         switch (proto->ItemId)
         {
-        case 7005: // Skinning Knife
-        case 2901: // Mining Pick
-        case 4616: // Ryedol's Lucky Pick
+        case 4471:  // Flint and Tinder (cooking fire tool)
+        case 4616:  // Ryedol's Lucky Pick (alternate mining pick)
+        case 5060:  // Thieves' Tools
+        case 20815: // Jeweler's Kit
+        case 20824: // Simple Grinder
             return true;
         default:
             return false;
@@ -60,7 +85,7 @@ namespace
                 return true;
             }
 
-            // Gathering tools stay in the bags even when they are white.
+            // Profession tools stay in the bags even when they are white.
             if (IsProfessionTool(proto))
             {
                 return true;
