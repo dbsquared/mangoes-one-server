@@ -1,6 +1,9 @@
 #include "botpch.h"
 #include "../../playerbot.h"
 #include "TradeStatusAction.h"
+#include "TradeGiveSelector.h"
+#include "DatabaseEnv.h"
+#include "DBCEnums.h"
 
 #include "../ItemVisitors.h"
 #include "../../PlayerbotAIConfig.h"
@@ -17,26 +20,6 @@ using namespace ai;
 
 namespace
 {
-    // Profession that learns recipes of the given item subclass, or 0 when the
-    // subclass is not a profession recipe (e.g. plain books).
-    uint32 RecipeProfessionSkill(uint32 subClass)
-    {
-        switch (subClass)
-        {
-            case ITEM_SUBCLASS_LEATHERWORKING_PATTERN: return SKILL_LEATHERWORKING;
-            case ITEM_SUBCLASS_TAILORING_PATTERN:     return SKILL_TAILORING;
-            case ITEM_SUBCLASS_ENGINEERING_SCHEMATIC: return SKILL_ENGINEERING;
-            case ITEM_SUBCLASS_BLACKSMITHING:         return SKILL_BLACKSMITHING;
-            case ITEM_SUBCLASS_COOKING_RECIPE:        return SKILL_COOKING;
-            case ITEM_SUBCLASS_ALCHEMY_RECIPE:        return SKILL_ALCHEMY;
-            case ITEM_SUBCLASS_FIRST_AID_MANUAL:      return SKILL_FIRST_AID;
-            case ITEM_SUBCLASS_ENCHANTING_FORMULA:    return SKILL_ENCHANTING;
-            case ITEM_SUBCLASS_FISHING_MANUAL:        return SKILL_FISHING;
-            case ITEM_SUBCLASS_JEWELCRAFTING_RECIPE:  return SKILL_JEWELCRAFTING;
-            default:                                  return 0;
-        }
-    }
-
     // Spell taught by a recipe item. TBC recipes use the special "generic
     // learn" layout: spell_1 is SPELL_ID_GENERIC_LEARN and spell_2 (trigger
     // ITEM_SPELLTRIGGER_LEARN_SPELL_ID) holds the recipe spell itself.
@@ -71,233 +54,68 @@ namespace
         return 0;
     }
 
-    // True when the class has the given power type and can therefore benefit
-    // from effects that restore or buff it.
-    bool ClassHasPower(uint8 cls, int32 power)
+    // DBC-derived lookup tables for the pure trade rules, built once.
+    tradegive::RuleTables const& GiveRuleTables()
     {
-        switch (power)
-        {
-            case POWER_MANA:   return cls != CLASS_WARRIOR && cls != CLASS_ROGUE;
-            case POWER_RAGE:   return cls == CLASS_WARRIOR || cls == CLASS_DRUID;
-            case POWER_ENERGY: return cls == CLASS_ROGUE || cls == CLASS_DRUID;
-            default:           return true;
-        }
-    }
-
-    bool ClassUsesStat(uint8 cls, uint32 stat)
-    {
-        switch (stat)
-        {
-            case STAT_STRENGTH:
-                return cls == CLASS_WARRIOR || cls == CLASS_PALADIN || cls == CLASS_ROGUE ||
-                       cls == CLASS_SHAMAN || cls == CLASS_DRUID;
-            case STAT_AGILITY:
-                return cls == CLASS_WARRIOR || cls == CLASS_PALADIN || cls == CLASS_HUNTER ||
-                       cls == CLASS_ROGUE || cls == CLASS_SHAMAN || cls == CLASS_DRUID;
-            case STAT_STAMINA:
-                return true;
-            case STAT_INTELLECT:
-            case STAT_SPIRIT:
-                return ClassHasPower(cls, POWER_MANA);
-            default:
-                return true;
-        }
-    }
-
-    bool IsClassPower(int32 power)
-    {
-        return power == POWER_MANA || power == POWER_RAGE || power == POWER_ENERGY;
-    }
-
-    // True only when the effect is provably wasted on this class. Neutral,
-    // unknown or universally useful effects return false so the item is kept.
-    // 'evaluated' records that a class-restricted effect was inspected.
-    bool EffectIsWasted(SpellEntry const* spell, uint32 eff, uint8 cls, bool& evaluated)
-    {
-        switch (spell->Effect[eff])
-        {
-            case SPELL_EFFECT_APPLY_AURA:
-                switch (spell->EffectAura[eff])
-                {
-                    case SPELL_AURA_MOD_STAT:
-                    {
-                        int32 stat = spell->EffectMiscValue[eff];
-                        if (stat < 0 || stat >= MAX_STATS)
-                        {
-                            return false;       // all stats -> useful to everyone
-                        }
-                        evaluated = true;
-                        return !ClassUsesStat(cls, uint32(stat));
-                    }
-                    case SPELL_AURA_PERIODIC_ENERGIZE:
-                    case SPELL_AURA_MOD_POWER_REGEN:
-                    case SPELL_AURA_MOD_POWER_REGEN_PERCENT:
-                    case SPELL_AURA_MOD_INCREASE_ENERGY:
-                    {
-                        int32 power = spell->EffectMiscValue[eff];
-                        if (!IsClassPower(power))
-                        {
-                            return false;       // health etc. -> useful to everyone
-                        }
-                        evaluated = true;
-                        return !ClassHasPower(cls, power);
-                    }
-                    default:
-                        return false;
-                }
-            case SPELL_EFFECT_ENERGIZE:
-            {
-                int32 power = spell->EffectMiscValue[eff];
-                if (!IsClassPower(power))
-                {
-                    return false;
-                }
-                evaluated = true;
-                return !ClassHasPower(cls, power);
-            }
-            default:
-                return false;
-        }
-    }
-
-    // True when every effect of the consumed spells is a class-specific effect
-    // this class cannot use (mana potion on a warrior, spirit scroll on a
-    // rogue). General or unrecognised effects keep the item.
-    bool ConsumableIsUseless(uint8 cls, std::vector<SpellEntry const*> const& spells)
-    {
-        bool evaluated = false;
-        for (std::vector<SpellEntry const*>::const_iterator i = spells.begin();
-             i != spells.end(); ++i)
-        {
-            SpellEntry const* spell = *i;
-            for (uint32 eff = 0; eff < MAX_EFFECT_INDEX; ++eff)
-            {
-                if (spell->Effect[eff] == SPELL_EFFECT_NONE)
-                {
-                    continue;
-                }
-                if (!EffectIsWasted(spell, eff, cls, evaluated))
-                {
-                    return false;
-                }
-            }
-        }
-        return evaluated;
-    }
-
-    bool IsOnUseSpellItem(ItemPrototype const* proto)
-    {
-        for (uint32 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
-        {
-            if (proto->Spells[i].SpellId &&
-                proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // Bit of a profession skill in the masks below, 0 for unrelated skills.
-    uint32 ProfessionBit(uint32 skill)
-    {
-        switch (skill)
-        {
-            case SKILL_TAILORING:      return 1 << 0;
-            case SKILL_LEATHERWORKING: return 1 << 1;
-            case SKILL_ENGINEERING:    return 1 << 2;
-            case SKILL_BLACKSMITHING:  return 1 << 3;
-            case SKILL_ALCHEMY:        return 1 << 4;
-            case SKILL_ENCHANTING:     return 1 << 5;
-            case SKILL_FISHING:        return 1 << 6;
-            case SKILL_FIRST_AID:      return 1 << 7;
-            case SKILL_COOKING:        return 1 << 8;
-            case SKILL_MINING:         return 1 << 9;
-            case SKILL_HERBALISM:      return 1 << 10;
-            case SKILL_SKINNING:       return 1 << 11;
-            default:                   return 0;
-        }
-    }
-
-    // Gathering professions only gather raw resources; what they refine (the
-    // bars a miner smelts) is a material for the crafting professions.
-    bool IsGatheringProfession(uint32 skill)
-    {
-        return skill == SKILL_MINING || skill == SKILL_HERBALISM ||
-               skill == SKILL_SKINNING || skill == SKILL_FISHING;
-    }
-
-    // Item ids created by profession spells (bars, ammunition, ...).
-    std::set<uint32> const& CraftedItems()
-    {
-        static std::set<uint32> items;
+        static tradegive::RuleTables tables;
         static bool built = false;
         if (built)
         {
-            return items;
+            return tables;
         }
         built = true;
 
+        // Spells taught by trainers (npc_trainer and trainer templates). Only
+        // trainer-taught recipes define the reagents a learned profession
+        // needs; materials that appear only in drop or quest recipes are not
+        // claimed.
+        QueryResult* trainerResult = WorldDatabase.Query(
+            "SELECT DISTINCT `spell` FROM `npc_trainer` UNION "
+            "SELECT DISTINCT `spell` FROM `npc_trainer_template`");
+        if (trainerResult)
+        {
+            do
+            {
+                Field* fields = trainerResult->Fetch();
+                tables.trainerSpells.insert(fields[0].GetUInt32());
+            }
+            while (trainerResult->NextRow());
+            delete trainerResult;
+        }
+
+        // Totem category compatibility data (type, mask).
+        for (uint32 row = 0; row < sTotemCategoryStore.GetNumRows(); ++row)
+        {
+            TotemCategoryEntry const* category = sTotemCategoryStore.LookupEntry(row);
+            if (category)
+            {
+                tables.totemCategories[category->Id] =
+                    std::make_pair(category->TotemCategoryType, category->TotemCategoryMask);
+            }
+        }
+
+        // First collect every item created directly by a profession spell, so
+        // gathering professions can skip those refined goods as reagents below.
         for (uint32 row = 0; row < sSkillLineAbilityStore.GetNumRows(); ++row)
         {
             SkillLineAbilityEntry const* ability = sSkillLineAbilityStore.LookupEntry(row);
-            if (!ability || !ProfessionBit(ability->SkillLine))
+            if (!ability || !tradegive::ProfessionBit(ability->SkillLine))
             {
                 continue;
             }
-
             SpellEntry const* spell = sSpellStore.LookupEntry(ability->Spell);
             if (!spell)
             {
                 continue;
             }
-
             for (uint32 e = 0; e < MAX_EFFECT_INDEX; ++e)
             {
                 if (spell->Effect[e] == SPELL_EFFECT_CREATE_ITEM && spell->EffectItemType[e])
                 {
-                    items.insert(spell->EffectItemType[e]);
+                    tables.craftedItems.insert(spell->EffectItemType[e]);
                 }
             }
         }
-        return items;
-    }
-
-    // Item id -> professions that consume it as a reagent, built once from the
-    // skill line abilities of every profession spell (and the spells they
-    // trigger, as recipes commonly craft through a triggered spell). A
-    // gathering profession does not claim the items it refines itself, so a
-    // miner keeps ore (reagent of smelting) but not the bars it smelts.
-    typedef std::map<uint32, uint32> ItemProfessionMap;
-
-    void AddSpellReagents(SpellEntry const* spell, uint32 bit, bool skipCrafted,
-                          ItemProfessionMap& map)
-    {
-        std::set<uint32> const& crafted = CraftedItems();
-        for (uint32 i = 0; i < MAX_SPELL_REAGENTS; ++i)
-        {
-            int32 reagent = spell->Reagent[i];
-            if (reagent <= 0)
-            {
-                continue;
-            }
-            if (skipCrafted && crafted.find(uint32(reagent)) != crafted.end())
-            {
-                continue;
-            }
-            map[uint32(reagent)] |= bit;
-        }
-    }
-
-    ItemProfessionMap const& ItemProfessions()
-    {
-        static ItemProfessionMap map;
-        static bool built = false;
-        if (built)
-        {
-            return map;
-        }
-        built = true;
 
         for (uint32 row = 0; row < sSkillLineAbilityStore.GetNumRows(); ++row)
         {
@@ -307,7 +125,7 @@ namespace
                 continue;
             }
 
-            uint32 bit = ProfessionBit(ability->SkillLine);
+            uint32 bit = tradegive::ProfessionBit(ability->SkillLine);
             if (!bit)
             {
                 continue;
@@ -319,76 +137,162 @@ namespace
                 continue;
             }
 
-            bool skipCrafted = IsGatheringProfession(ability->SkillLine);
-            AddSpellReagents(spell, bit, skipCrafted, map);
-            for (uint32 e = 0; e < MAX_EFFECT_INDEX; ++e)
+            tables.spellProfessions[spell->ID] |= bit;
+
+            bool gathering = tradegive::IsGatheringProfession(ability->SkillLine);
+            // Trainer-taught recipes: listed in npc_trainer(_template), or
+            // granted automatically when training the profession (Smelt
+            // Copper and other profession-granted basics).
+            bool trainerTaught =
+                tables.trainerSpells.find(spell->ID) != tables.trainerSpells.end() ||
+                ability->AcquireMethod == ABILITY_LEARNED_ON_GET_PROFESSION_SKILL;
+
+            // Direct spell plus the spells it triggers (recipes commonly craft
+            // through a triggered spell).
+            for (uint32 pass = 0; pass <= MAX_EFFECT_INDEX; ++pass)
             {
-                SpellEntry const* triggered = sSpellStore.LookupEntry(spell->EffectTriggerSpell[e]);
-                if (triggered)
+                SpellEntry const* current = pass == 0
+                    ? spell
+                    : sSpellStore.LookupEntry(spell->EffectTriggerSpell[pass - 1]);
+                if (!current)
                 {
-                    AddSpellReagents(triggered, bit, skipCrafted, map);
+                    continue;
+                }
+
+                for (uint32 i = 0; i < MAX_SPELL_TOTEM_CATEGORIES; ++i)
+                {
+                    if (current->RequiredTotemCategoryID[i])
+                    {
+                        tables.totemProfessions[current->RequiredTotemCategoryID[i]] |= bit;
+                    }
+                }
+
+                for (uint32 e = 0; e < MAX_EFFECT_INDEX; ++e)
+                {
+                    if (current->Effect[e] == SPELL_EFFECT_CREATE_ITEM && current->EffectItemType[e])
+                    {
+                        uint32 item = current->EffectItemType[e];
+                        if (!gathering)
+                        {
+                            tables.producedBy[item] |= bit;
+                        }
+                    }
+                }
+
+                for (uint32 r = 0; r < MAX_SPELL_REAGENTS; ++r)
+                {
+                    int32 reagent = current->Reagent[r];
+                    if (reagent <= 0 || !trainerTaught)
+                    {
+                        continue;
+                    }
+                    if (gathering && tables.craftedItems.find(uint32(reagent)) != tables.craftedItems.end())
+                    {
+                        continue;
+                    }
+                    tables.reagentProfessions[uint32(reagent)] |= bit;
                 }
             }
         }
-        return map;
+        return tables;
     }
 
-    // Professions whose items the bot keeps because it learned them. Only the
-    // professions actually learned count: a miner keeps ore (smelting is part
-    // of mining) but not the bars it smelts, as only blacksmithing and
-    // engineering consume those.
-    uint32 BotClaimedProfessions(Player* bot)
+    tradegive::ItemInfo MakeItemInfo(ItemPrototype const* proto)
     {
-        uint32 const skills[] =
-        {
-            SKILL_TAILORING, SKILL_LEATHERWORKING, SKILL_ENGINEERING,
-            SKILL_BLACKSMITHING, SKILL_ALCHEMY, SKILL_ENCHANTING, SKILL_FISHING,
-            SKILL_FIRST_AID, SKILL_COOKING, SKILL_MINING, SKILL_HERBALISM,
-            SKILL_SKINNING
-        };
+        tradegive::ItemInfo info;
+        info.itemId = proto->ItemId;
+        info.itemClass = proto->Class;
+        info.subClass = proto->SubClass;
+        info.quality = proto->Quality;
+        info.flags = proto->Flags;
+        info.startQuest = proto->StartQuest != 0;
 
-        uint32 mask = 0;
-        for (uint32 i = 0; i < sizeof(skills) / sizeof(skills[0]); ++i)
+        info.requiredLevel = proto->RequiredLevel;
+        info.allowableClass = proto->AllowableClass;
+        info.allowableRace = proto->AllowableRace;
+        info.requiredSkill = proto->RequiredSkill;
+        info.requiredSkillRank = proto->RequiredSkillRank;
+        info.requiredSpell = proto->RequiredSpell;
+        info.totemCategory = proto->TotemCategory;
+
+        info.onUse = false;
+        info.recipeSkill = 0;
+        info.recipeTaughtSpell = 0;
+
+        for (uint32 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
         {
-            if (bot->GetSkillValue(skills[i]) > 0)
+            if (!proto->Spells[i].SpellId ||
+                proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
             {
-                mask |= ProfessionBit(skills[i]);
+                continue;
+            }
+            info.onUse = true;
+
+            SpellEntry const* spell = sSpellStore.LookupEntry(proto->Spells[i].SpellId);
+            if (!spell)
+            {
+                continue;
+            }
+            for (uint32 e = 0; e < MAX_EFFECT_INDEX; ++e)
+            {
+                if (spell->Effect[e] == SPELL_EFFECT_NONE)
+                {
+                    continue;
+                }
+                tradegive::Effect effect;
+                effect.effect = spell->Effect[e];
+                effect.aura = spell->EffectAura[e];
+                effect.miscValue = spell->EffectMiscValue[e];
+                info.useEffects.push_back(effect);
             }
         }
-        return mask;
+
+        if (proto->Class == ITEM_CLASS_RECIPE)
+        {
+            info.recipeSkill = tradegive::RecipeProfessionSkill(proto->SubClass);
+            if (info.recipeSkill)
+            {
+                info.recipeTaughtSpell = RecipeTaughtSpell(proto);
+            }
+        }
+        return info;
     }
 
-    // Spell ids that belong to a profession skill line (recipes, smelting,
-    // ...). Their reagents are already handled by the profession map above;
-    // only ordinary spells (class abilities with reagent costs such as Ankh or
-    // Flash Powder) need the extra protection of CollectBotSpellReagents().
-    std::set<uint32> const& ProfessionSpells()
+    void FillBotInfo(Player* bot, tradegive::BotInfo& info)
     {
-        static std::set<uint32> spells;
-        static bool built = false;
-        if (built)
-        {
-            return spells;
-        }
-        built = true;
+        info.cls = bot->getClass();
+        info.race = bot->getRace();
+        info.level = bot->getLevel();
+        info.classMask = bot->getClassMask();
+        info.raceMask = bot->getRaceMask();
 
-        for (uint32 row = 0; row < sSkillLineAbilityStore.GetNumRows(); ++row)
+        uint32 const* professionSkills = tradegive::ProfessionSkills();
+        for (uint32 i = 0; i < tradegive::ProfessionSkillCount(); ++i)
         {
-            SkillLineAbilityEntry const* ability = sSkillLineAbilityStore.LookupEntry(row);
-            if (ability && ProfessionBit(ability->SkillLine))
+            uint32 value = bot->GetSkillValue(professionSkills[i]);
+            if (value > 1)
             {
-                spells.insert(ability->Spell);
+                info.skills[professionSkills[i]] = value;
             }
         }
-        return spells;
+
+        PlayerSpellMap const& spells = bot->GetSpellMap();
+        for (PlayerSpellMap::const_iterator itr = spells.begin(); itr != spells.end(); ++itr)
+        {
+            if (itr->second.state == PLAYERSPELL_REMOVED || itr->second.disabled)
+            {
+                continue;
+            }
+            info.knownSpells.insert(itr->first);
+        }
     }
 
     // Item ids that appear as reagents in the non-profession spells the bot
-    // knows. These stay with the bot even when no profession claims them
-    // (class reagents such as Ankh or Flash Powder).
-    void CollectBotSpellReagents(Player* bot, std::set<uint32>& reagents)
+    // knows (class reagents such as Ankh or Flash Powder). Profession recipe
+    // reagents are added by tradegive::CollectRecipeReagents().
+    void CollectBotSpellReagents(Player* bot, tradegive::RuleTables const& tables,
+                                 std::set<uint32>& reagents)
     {
-        std::set<uint32> const& professionSpells = ProfessionSpells();
         PlayerSpellMap const& spells = bot->GetSpellMap();
         for (PlayerSpellMap::const_iterator itr = spells.begin(); itr != spells.end(); ++itr)
         {
@@ -397,7 +301,7 @@ namespace
                 continue;
             }
 
-            if (professionSpells.find(itr->first) != professionSpells.end())
+            if (tables.spellProfessions.find(itr->first) != tables.spellProfessions.end())
             {
                 continue;
             }
@@ -421,12 +325,31 @@ namespace
     class TradeGiveItemsCollector : public IterateItemsVisitor
     {
     public:
-        TradeGiveItemsCollector(TradeStatusAction const* action, std::set<uint32> const& reagents)
-            : action(action), reagents(reagents) {}
+        TradeGiveItemsCollector(Player* bot, tradegive::BotInfo const& botInfo,
+                                tradegive::RuleTables const& tables,
+                                std::set<uint32> const& reagents)
+            : bot(bot), botInfo(botInfo), tables(tables), reagents(reagents) {}
 
         virtual bool Visit(Item* item)
         {
-            if (action->ShouldGiveToMaster(item, reagents))
+            if (!item || item->IsInTrade() || !item->CanBeTraded())
+            {
+                return true;
+            }
+
+            ItemPrototype const* proto = item->GetProto();
+            if (!proto)
+            {
+                return true;
+            }
+
+            if (bot->HasQuestForItem(proto->ItemId))
+            {
+                return true;
+            }
+
+            tradegive::ItemInfo info = MakeItemInfo(proto);
+            if (tradegive::ShouldGiveToMaster(botInfo, info, tables, reagents))
             {
                 items.push_back(item);
             }
@@ -436,7 +359,9 @@ namespace
         std::list<Item*> items;
 
     private:
-        TradeStatusAction const* action;
+        Player* bot;
+        tradegive::BotInfo const& botInfo;
+        tradegive::RuleTables const& tables;
         std::set<uint32> const& reagents;
     };
 
@@ -564,151 +489,6 @@ void TradeStatusAction::BeginTrade()
     OfferUnneededItems(GetMaster());
 }
 
-bool TradeStatusAction::ShouldGiveToMaster(Item* item, std::set<uint32> const& reagents) const
-{
-    ItemPrototype const* proto = item ? item->GetProto() : NULL;
-    if (!proto)
-    {
-        return false;
-    }
-
-    // Only free bag items the bot can actually hand over (not soulbound, not
-    // already offered, not bound by enchant, ...).
-    if (item->IsInTrade() || !item->CanBeTraded())
-    {
-        return false;
-    }
-
-    // Poor quality is vendor trash and would only flood the six trade slots.
-    if (proto->Quality == ITEM_QUALITY_POOR)
-    {
-        return false;
-    }
-
-    // Never give away conjured items, quest starters or items a quest still needs.
-    if (proto->Flags & ITEM_FLAG_CONJURED)
-    {
-        return false;
-    }
-    if (proto->StartQuest || bot->HasQuestForItem(proto->ItemId))
-    {
-        return false;
-    }
-
-    uint8 cls = bot->getClass();
-
-    switch (proto->Class)
-    {
-        case ITEM_CLASS_TRADE_GOODS:
-        case ITEM_CLASS_MISC:
-        case ITEM_CLASS_REAGENT:
-        {
-            // Reagents for spells the bot knows (class reagents and its own
-            // recipes) are needed - keep them.
-            if (reagents.find(proto->ItemId) != reagents.end())
-            {
-                return false;
-            }
-
-            // A usable gadget (Hearthstone, lures, ...) is not a material.
-            if (proto->Class == ITEM_CLASS_MISC && IsOnUseSpellItem(proto))
-            {
-                return false;
-            }
-
-            // Keep materials of any profession the bot learned (including the
-            // raw materials of gathering professions); the rest is useless to
-            // this bot and worth handing to the master.
-            ItemProfessionMap const& professions = ItemProfessions();
-            ItemProfessionMap::const_iterator itr = professions.find(proto->ItemId);
-            uint32 itemProfessions = itr != professions.end() ? itr->second : 0;
-            if (itemProfessions & BotClaimedProfessions(bot))
-            {
-                return false;
-            }
-            return true;
-        }
-        case ITEM_CLASS_RECIPE:
-        {
-            uint32 skill = RecipeProfessionSkill(proto->SubClass);
-            if (!skill)
-            {
-                return false;
-            }
-
-            // Profession not learned: the recipe is of no use to this bot.
-            if (bot->GetSkillValue(skill) == 0)
-            {
-                return true;
-            }
-
-            uint32 taught = RecipeTaughtSpell(proto);
-            if (!taught)
-            {
-                return false;
-            }
-
-            // A duplicate of a recipe the bot already knows.
-            return bot->HasSpell(taught);
-        }
-        case ITEM_CLASS_CONSUMABLE:
-        {
-            switch (proto->SubClass)
-            {
-                case ITEM_SUBCLASS_POTION:
-                case ITEM_SUBCLASS_ELIXIR:
-                case ITEM_SUBCLASS_FLASK:
-                case ITEM_SUBCLASS_SCROLL:
-                    break;
-                default:
-                    return false;
-            }
-
-            // Class / race / skill locked: the bot can never use it.
-            if ((proto->AllowableClass & bot->getClassMask()) == 0)
-            {
-                return true;
-            }
-            if ((proto->AllowableRace & bot->getRaceMask()) == 0)
-            {
-                return true;
-            }
-            if (proto->RequiredSkill &&
-                (bot->GetSkillValue(proto->RequiredSkill) == 0 ||
-                 bot->GetSkillValue(proto->RequiredSkill) < proto->RequiredSkillRank))
-            {
-                return true;
-            }
-            if (proto->RequiredSpell && !bot->HasSpell(proto->RequiredSpell))
-            {
-                return true;
-            }
-
-            std::vector<SpellEntry const*> spells;
-            for (uint32 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
-            {
-                if (!proto->Spells[i].SpellId ||
-                    proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-                {
-                    continue;
-                }
-                if (SpellEntry const* spell = sSpellStore.LookupEntry(proto->Spells[i].SpellId))
-                {
-                    spells.push_back(spell);
-                }
-            }
-            if (spells.empty())
-            {
-                return false;
-            }
-
-            return ConsumableIsUseless(cls, spells);
-        }
-        default:
-            return false;
-    }
-}
-
 void TradeStatusAction::OfferUnneededItems(Player* master)
 {
     // Random bots act as travelling merchants and price their items in
@@ -740,10 +520,15 @@ void TradeStatusAction::OfferUnneededItems(Player* master)
         return;
     }
 
-    std::set<uint32> reagents;
-    CollectBotSpellReagents(bot, reagents);
+    tradegive::RuleTables const& tables = GiveRuleTables();
+    tradegive::BotInfo botInfo;
+    FillBotInfo(bot, botInfo);
 
-    TradeGiveItemsCollector collector(this, reagents);
+    std::set<uint32> reagents;
+    CollectBotSpellReagents(bot, tables, reagents);
+    tradegive::CollectRecipeReagents(botInfo, tables, reagents);
+
+    TradeGiveItemsCollector collector(bot, botInfo, tables, reagents);
     IterateItems(&collector, ITERATE_ITEMS_IN_BAGS);
     if (collector.items.empty())
     {
