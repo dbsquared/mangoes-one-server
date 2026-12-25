@@ -965,22 +965,28 @@ void GearEvaluator::DecideAuto(GearSwap& swap) const
     swap.autoSwap = false;
     swap.blockedBy.clear();
 
-    ItemPrototype const* to = swap.to->GetProto();
+    // Only taking off epic+ gear, set pieces or trinkets needs the master's approval.
+    // Equipping a better item into an ordinary slot is always applied automatically.
     ItemPrototype const* from = swap.from ? swap.from->GetProto() : NULL;
+    if (!from)
+    {
+        swap.autoSwap = true;
+        return;
+    }
 
-    if (to->Quality >= ITEM_QUALITY_EPIC || (from && from->Quality >= ITEM_QUALITY_EPIC))
+    if (from->Quality >= ITEM_QUALITY_EPIC)
     {
         swap.blockedBy = "epic or higher";
         return;
     }
 
-    if (to->ItemSet != 0 || (from && from->ItemSet != 0))
+    if (from->ItemSet != 0)
     {
         swap.blockedBy = "set item";
         return;
     }
 
-    if (to->InventoryType == INVTYPE_TRINKET)
+    if (from->InventoryType == INVTYPE_TRINKET)
     {
         swap.blockedBy = "trinket";
         return;
