@@ -726,6 +726,41 @@ bool Player::LoadFromDB(ObjectGuid guid, SqlQueryHolder* holder)
     _LoadInventory(holder->GetResult(PLAYER_LOGIN_QUERY_LOADINVENTORY), time_diff);
     _LoadItemLoot(holder->GetResult(PLAYER_LOGIN_QUERY_LOADITEMLOOT));
 
+    // Reconcile cached quest item counters with the loaded inventory. Both quest
+    // status and inventory must be loaded first. Counters can drift when items
+    // leave or enter outside the standard ItemAdded/RemovedQuestCheck paths;
+    // leaving them stale makes HasQuestForItem() suppress quest-only drops.
+    for (QuestStatusMap::iterator itr = mQuestStatus.begin(); itr != mQuestStatus.end(); ++itr)
+    {
+        Quest const* qInfo = sObjectMgr.GetQuestTemplate(itr->first);
+        if (!qInfo || itr->second.m_rewarded || !qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAG_DELIVER))
+        {
+            continue;
+        }
+        for (int j = 0; j < QUEST_ITEM_OBJECTIVES_COUNT; ++j)
+        {
+            if (!qInfo->ReqItemId[j] || !qInfo->ReqItemCount[j])
+            {
+                continue;
+            }
+            uint32 actual = GetItemCount(qInfo->ReqItemId[j], true);
+            if (itr->second.m_itemcount[j] > actual)
+            {
+                itr->second.m_itemcount[j] = actual;
+                itr->second.uState = QUEST_CHANGED;
+                if (itr->second.m_status == QUEST_STATUS_COMPLETE && actual < qInfo->ReqItemCount[j])
+                {
+                    SetQuestStatus(itr->first, QUEST_STATUS_INCOMPLETE);
+                    uint16 log_slot = FindQuestSlot(itr->first);
+                    if (log_slot < MAX_QUEST_LOG_SIZE)
+                    {
+                        RemoveQuestSlotState(log_slot, QUEST_STATE_COMPLETE);
+                    }
+                }
+            }
+        }
+    }
+
     // update items with duration and realtime
     UpdateItemDuration(time_diff, true);
 
