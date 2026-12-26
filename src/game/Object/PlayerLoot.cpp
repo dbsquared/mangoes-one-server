@@ -181,7 +181,18 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             }
 
             // generate loot only if ready for open and spawned in world and not already looted once.
-            if (go->getLootState() == GO_READY && go->isSpawned())
+            // A quest-only chest builds its per-player quest-item views only on
+            // the first open (GO_READY). Players who accept the quest or join the
+            // group later never got a quest-item view and saw an empty loot window
+            // while the chest stayed GO_ACTIVATED. Regenerate such an empty
+            // quest-only loot on reopen using the current group's quest statuses.
+            bool const reopenQuestOnlyEmpty =
+                go->getLootState() == GO_ACTIVATED && go->isSpawned() &&
+                go->GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+                loot->empty() && !loot->isLooted() &&
+                loot->GetMaxSlotInLootFor(this) == 0;
+
+            if ((go->getLootState() == GO_READY || reopenQuestOnlyEmpty) && go->isSpawned())
             {
                 uint32 lootid = goInfo->GetLootId();
                 if ((go->GetEntry() == BG_AV_OBJECTID_MINE_N || go->GetEntry() == BG_AV_OBJECTID_MINE_S))
