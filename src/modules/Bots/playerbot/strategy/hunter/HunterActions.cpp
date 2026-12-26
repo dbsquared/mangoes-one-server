@@ -131,13 +131,145 @@ bool HunterBreakAwayAction::Execute(Event event)
     return MoveTo(bot->GetMapId(), x, y, z);
 }
 
+// Prefer the largest benefit <= needed; if all candidates exceed needed, take the smallest.
+static bool IsBetterPetFood(uint32 benefit, uint32 needed, Item* current, uint32 currentBenefit)
+{
+    if (!current)
+    {
+        return true;
+    }
+    if (benefit <= needed)
+    {
+        return currentBenefit > needed || benefit > currentBenefit;
+    }
+    return currentBenefit > needed && benefit < currentBenefit;
+}
+
+// Return the bag food whose happiness benefit best matches the pet's gap:
+// largest benefit <= needed, or the smallest benefit when all exceed needed.
+static Item* FindBestFitPetFood(Player* bot, Pet* pet, uint32 needed, bool& hasAnyFood)
+{
+    Item* bestFood = NULL;
+    uint32 bestBenefit = 0;
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (!item)
+        {
+            continue;
+        }
+        ItemPrototype const* proto = item->GetProto();
+        if (!proto || !proto->FoodType)
+        {
+            continue;
+        }
+        hasAnyFood = true;
+        if (!pet->HaveInDiet(proto))
+        {
+            continue;
+        }
+        uint32 benefit = pet->GetCurrentFoodBenefitLevel(proto->ItemLevel);
+        if (!benefit || !IsBetterPetFood(benefit, needed, bestFood, bestBenefit))
+        {
+            continue;
+        }
+        bestFood = item;
+        bestBenefit = benefit;
+    }
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+    {
+        Bag* pBag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bag);
+        if (!pBag)
+        {
+            continue;
+        }
+        for (uint8 slot = 0; slot < pBag->GetBagSize(); ++slot)
+        {
+            Item* item = bot->GetItemByPos(bag, slot);
+            if (!item)
+            {
+                continue;
+            }
+            ItemPrototype const* proto = item->GetProto();
+            if (!proto || !proto->FoodType)
+            {
+                continue;
+            }
+            hasAnyFood = true;
+            if (!pet->HaveInDiet(proto))
+            {
+                continue;
+            }
+            uint32 benefit = pet->GetCurrentFoodBenefitLevel(proto->ItemLevel);
+            if (!benefit || !IsBetterPetFood(benefit, needed, bestFood, bestBenefit))
+            {
+                continue;
+            }
+            bestFood = item;
+            bestBenefit = benefit;
+        }
+    }
+    return bestFood;
+}
+
+// Per-bot throttle (seconds) for "no suitable pet food" master reports.
+static std::map<uint32, time_t> sNoPetFoodReportTime;
+
 bool FeedPetAction::Execute(Event event)
 {
     Pet* pet = bot->GetPet();
-    if (pet && pet->getPetType() == HUNTER_PET && pet->GetHappinessState() != HAPPY)
+    if (!pet || pet->getPetType() != HUNTER_PET || !pet->IsAlive() || pet->IsInCombat() ||
+        pet->GetHappinessState() == HAPPY)
     {
-        pet->SetPower(POWER_HAPPINESS, HAPPINESS_LEVEL_SIZE * 2);
+        return false;
     }
 
+    // Never start another Feed Pet cast while a previous one is still in flight.
+    if (bot->IsNonMeleeSpellCasted(false) || bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+    {
+        return false;
+    }
+
+    SpellEntry const* spellInfo = sSpellStore.LookupEntry(6991); // Feed Pet
+    if (!spellInfo || !bot->HasSpell(6991) || bot->HasSpellCooldown(6991))
+    {
+        return false;
+    }
+
+    // Aim for the HAPPY threshold and match food benefit to the missing happiness.
+    uint32 currentHappiness = pet->GetPower(POWER_HAPPINESS);
+    uint32 happyThreshold = HAPPINESS_LEVEL_SIZE * 2;
+    uint32 needed = currentHappiness < happyThreshold ? happyThreshold - currentHappiness : 1;
+
+    bool hasAnyFood = false;
+    Item* bestFood = FindBestFitPetFood(bot, pet, needed, hasAnyFood);
+    if (!bestFood)
+    {
+        uint32 key = bot->GetGUIDLow();
+        time_t now = time(NULL);
+        if (now - sNoPetFoodReportTime[key] >= 60)
+        {
+            sNoPetFoodReportTime[key] = now;
+            ostringstream out;
+            if (hasAnyFood)
+            {
+                out << "I have pet food, but none suitable for " << pet->GetName()
+                    << " (wrong diet or level too low). Please bring appropriate food.";
+            }
+            else
+            {
+                out << "I have no pet food for " << pet->GetName() << ". Please bring some.";
+            }
+            ai->TellMaster(out);
+        }
+        return false;
+    }
+
+    Spell* spell = new Spell(bot, spellInfo, false);
+    spell->m_CastItem = bestFood;
+    SpellCastTargets targets;
+    targets.setItemTarget(bestFood);
+    spell->prepare(&targets);
+    ai->WaitForSpellCast(spell);
     return true;
 }
