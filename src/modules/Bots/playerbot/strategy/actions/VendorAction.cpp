@@ -162,6 +162,72 @@ namespace
             *repairer = creature;
         }
     }
+
+    // Free room for the chosen ammo in equipped quivers/ammo pouches. Partial
+    // stacks of the same ammo count toward the room; slots holding other ammo
+    // do not. Sets hasAmmoBag when a compatible ammo bag is equipped.
+    static uint32 GetAmmoBagRoom(Player* bot, uint32 subClass, uint32 ammoId,
+        uint32 stackSize, bool& hasAmmoBag)
+    {
+        hasAmmoBag = false;
+        if (!bot || !stackSize)
+        {
+            return 0;
+        }
+
+        uint32 family = 0;
+        if (subClass == ITEM_SUBCLASS_ARROW)
+        {
+            family = BAG_FAMILY_ARROWS;
+        }
+        else if (subClass == ITEM_SUBCLASS_BULLET)
+        {
+            family = BAG_FAMILY_BULLETS;
+        }
+        else
+        {
+            return 0;
+        }
+
+        uint32 room = 0;
+        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        {
+            Item* container = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+            if (!container)
+            {
+                continue;
+            }
+            ItemPrototype const* bagProto = container->GetProto();
+            if (!bagProto || bagProto->Class != ITEM_CLASS_QUIVER ||
+                (bagProto->BagFamily & family) == 0)
+            {
+                continue;
+            }
+
+            hasAmmoBag = true;
+            Bag* bag = (Bag*)container;
+            for (uint8 slot = 0; slot < bag->GetBagSize(); ++slot)
+            {
+                Item* item = bag->GetItemByPos(slot);
+                if (!item)
+                {
+                    room += stackSize;
+                    continue;
+                }
+                ItemPrototype const* itemProto = item->GetProto();
+                if (!itemProto || itemProto->ItemId != ammoId)
+                {
+                    continue;
+                }
+                uint32 count = item->GetCount();
+                if (count < stackSize)
+                {
+                    room += stackSize - count;
+                }
+            }
+        }
+        return room;
+    }
 }
 
 bool VendorAction::Execute(Event event)
@@ -302,8 +368,6 @@ uint32 VendorAction::Repair(Creature* vendor)
 
 uint32 VendorAction::RestockAmmo(Creature* vendor)
 {
-    static const uint32 AMMO_TARGET = 200;
-
     Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
     if (!ranged || !ranged->GetProto())
     {
@@ -333,12 +397,6 @@ uint32 VendorAction::RestockAmmo(Creature* vendor)
         {
             bot->SetAmmo(ammoId);
         }
-    }
-
-    uint32 have = ammoId ? bot->GetItemCount(ammoId) : 0;
-    if (have >= AMMO_TARGET)
-    {
-        return 0;
     }
 
     uint32 chosenId = 0;
@@ -400,7 +458,30 @@ uint32 VendorAction::RestockAmmo(Creature* vendor)
         return 0;
     }
 
-    uint32 needed = AMMO_TARGET - have;
+    ItemPrototype const* chosenProto = sObjectMgr.GetItemPrototype(chosenId);
+    uint32 stackSize = chosenProto ? chosenProto->GetMaxStackSize() : 0;
+    if (!stackSize)
+    {
+        stackSize = chosenBuyCount;
+    }
+
+    bool hasAmmoBag = false;
+    uint32 needed = GetAmmoBagRoom(bot, subClass, chosenId, stackSize, hasAmmoBag);
+
+    // No quiver/ammo pouch: fill ten full stacks across the regular bags.
+    if (!hasAmmoBag)
+    {
+        static const uint32 AMMO_BACKUP_STACKS = 10;
+        uint32 target = AMMO_BACKUP_STACKS * stackSize;
+        uint32 have = bot->GetItemCount(chosenId);
+        needed = have < target ? target - have : 0;
+    }
+
+    if (!needed)
+    {
+        return 0;
+    }
+
     uint32 units = needed / chosenBuyCount;
     if (needed % chosenBuyCount)
     {
