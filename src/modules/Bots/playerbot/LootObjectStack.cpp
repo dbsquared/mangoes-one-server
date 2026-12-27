@@ -194,14 +194,18 @@ bool LootObject::IsLootPossible(Player* bot)
         return false;
     }
 
-    if (!ai->HasSkill((SkillType)skillId))
-    {
-        return false;
-    }
-
+    // A zero skill requirement means the lock is openable without knowing the
+    // profession (e.g. lock 259 on Plant Bundle / low-level herbs is classified
+    // as herbalism but requires no herbalism skill). Check reqSkillValue before
+    // HasSkill so bots without the secondary skill can still gather such nodes.
     if (!reqSkillValue)
     {
         return true;
+    }
+
+    if (!ai->HasSkill((SkillType)skillId))
+    {
+        return false;
     }
 
     uint32 skillValue = uint32(bot->GetPureSkillValue(skillId));
