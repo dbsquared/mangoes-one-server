@@ -284,7 +284,7 @@ void PlayerbotFactory::InitPet()
             pet->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_RENAME); // Allow renaming
             pet->SetPowerType(POWER_FOCUS);
             pet->SetMaxPower(POWER_HAPPINESS, pet->GetCreatePowers(POWER_HAPPINESS));
-            pet->SetPower(POWER_HAPPINESS, HAPPINESS_LEVEL_SIZE * 2);
+            pet->SetPower(POWER_HAPPINESS, pet->GetMaxPower(POWER_HAPPINESS));
             pet->GetCharmInfo()->SetPetNumber(sObjectMgr.GeneratePetNumber(), true);
             map->Add((Creature*)pet);
             pet->AIM_Initialize();
@@ -309,7 +309,7 @@ void PlayerbotFactory::InitPet()
         pet->InitStatsForLevel(bot->getLevel());
         pet->SetLevel(bot->getLevel());
         pet->SetLoyaltyLevel(BEST_FRIEND);
-        pet->SetPower(POWER_HAPPINESS, HAPPINESS_LEVEL_SIZE * 2);
+        pet->SetPower(POWER_HAPPINESS, pet->GetMaxPower(POWER_HAPPINESS));
         pet->SetHealth(pet->GetMaxHealth());
     }
     else
