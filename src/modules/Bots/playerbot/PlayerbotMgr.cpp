@@ -108,11 +108,14 @@ Player* PlayerbotHolder::GetPlayerBot(uint64 playerGuid) const
  * @brief Handles the login of a player bot.
  * @param bot Pointer to the player bot.
  */
+void AutoAssignBotTalents(Player* bot);
+
 void PlayerbotHolder::OnBotLogin(Player* const bot)
 {
     PlayerbotAI* ai = new PlayerbotAI(bot);
     bot->SetPlayerbotAI(ai);
     OnBotLoginInternal(bot);
+    AutoAssignBotTalents(bot);
 
     playerBots[bot->GetObjectGuid().GetRawValue()] = bot;
 
