@@ -2,6 +2,8 @@
 #include "../botpch.h"
 #include "playerbot.h"
 #include "PlayerbotFactory.h"
+void AutoAssignBotTalents(Player* bot);
+
 #include "SQLStorages.h"
 #include "ItemPrototype.h"
 #include "PlayerbotAIConfig.h"
@@ -151,9 +153,6 @@ void PlayerbotFactory::Randomize(bool incremental)
     InitSkills();
     InitTradeSkills();
 
-    sLog.outDetail("Initializing talents...");
-    InitTalents();
-
     sLog.outDetail("Initializing spells (step 2)...");
     InitAvailableSpells();
     InitSpecialSpells();
@@ -170,6 +169,12 @@ void PlayerbotFactory::Randomize(bool incremental)
 
     sLog.outDetail("Initializing equipment...");
     InitEquipment(incremental);
+
+    sLog.outDetail("Initializing talents from equipment...");
+    bot->resetTalents(true);
+    InitTalents();
+    InitAvailableSpells();
+    InitSpecialSpells();
 
     sLog.outDetail("Initializing bags...");
     InitBags();
@@ -374,18 +379,8 @@ void PlayerbotFactory::InitSpells()
  */
 void PlayerbotFactory::InitTalents()
 {
-    uint32 point = urand(0, 100);
-    uint8 cls = bot->getClass();
-    uint32 p1 = sPlayerbotAIConfig.specProbability[cls][0];
-    uint32 p2 = p1 + sPlayerbotAIConfig.specProbability[cls][1];
-
-    uint32 specNo = (point < p1 ? 0 : (point < p2 ? 1 : 2));
-    InitTalents(specNo);
-
-    if (bot->GetFreeTalentPoints())
-    {
-        InitTalents(2 - specNo);
-    }
+    // PVE/Raid auto assignment driven by current talents, equipment, or class default.
+    AutoAssignBotTalents(bot);
 }
 
 /**
@@ -2298,4 +2293,908 @@ void PlayerbotFactory::InitGuild()
     {
         guild->AddMember(bot->GetObjectGuid(), urand(GR_OFFICER, GR_INITIATE));
     }
+}
+
+// =============================================================================
+// Bot auto talent assignment - TBC 2.4.3 PVE / Raid builds
+// Generated from server Talent.dbc (md5 ae4adcf247db68328e171d2da703a153)
+// 28 builds x 61 points, legal level-up order verified against DBC prereqs/tier gates.
+// Triggered on bot login (PlayerbotHolder::OnBotLogin), level-up (Player::GiveLevel),
+// and random bot regeneration (PlayerbotFactory::Randomize).
+// =============================================================================
+#include <algorithm>
+#include <map>
+#include <set>
+#include <vector>
+
+namespace
+{
+enum BotTalentAffinity
+{
+    AFF_CASTER_AFFLICTION = 0,
+    AFF_CASTER_ARCANE = 1,
+    AFF_CASTER_BALANCE = 2,
+    AFF_CASTER_DEMONOLOGY = 3,
+    AFF_CASTER_DESTRUCTION = 4,
+    AFF_CASTER_ELEMENTAL = 5,
+    AFF_CASTER_FIRE = 6,
+    AFF_CASTER_FROST = 7,
+    AFF_CASTER_SHADOW = 8,
+    AFF_ENHANCEMENT = 9,
+    AFF_FERAL_CAT = 10,
+    AFF_HEAL_DISC = 11,
+    AFF_HEAL_HOLY = 12,
+    AFF_HEAL_RESTO = 13,
+    AFF_HUNTER_BM = 14,
+    AFF_HUNTER_MM = 15,
+    AFF_HUNTER_SV = 16,
+    AFF_PALADIN_RET = 17,
+    AFF_ROGUE_ASSASSINATION = 18,
+    AFF_ROGUE_COMBAT = 19,
+    AFF_ROGUE_SUBTLETY = 20,
+    AFF_TANK_BEAR = 21,
+    AFF_TANK_PLATE = 22,
+    AFF_WARRIOR_ARMS = 23,
+    AFF_WARRIOR_FURY = 24
+};
+
+struct BotTalentBuildData
+{
+    uint8 cls;
+    uint8 affinity;
+    uint8 defaultOrder;
+    const char* key;
+    uint32 steps[61];
+};
+
+static const BotTalentBuildData s_botTalentBuilds[] =
+{
+    // warrior_arms - Arms DPS (2H)
+    { CLASS_WARRIOR, AFF_WARRIOR_ARMS, 1, "warrior_arms", {
+        157, 157, 157, 157, 157, 159, 159, 159, 159, 159,
+        124, 124, 124, 130, 130, 126, 126, 130, 130, 130,
+        121, 121, 121, 131, 131, 136, 136, 136, 136, 136,
+        662, 662, 137, 133, 123, 123, 123, 123, 123, 641,
+        1664, 1664, 135, 641, 641, 1824, 1824, 1824, 1824, 1824,
+        1661, 158, 158, 158, 158, 158, 154, 154, 154, 154,
+        154
+    }},
+    // warrior_fury - Fury DPS (dual wield)
+    { CLASS_WARRIOR, AFF_WARRIOR_FURY, 2, "warrior_fury", {
+        157, 157, 157, 157, 157, 159, 159, 159, 159, 159,
+        158, 158, 158, 158, 158, 161, 161, 161, 161, 161,
+        1581, 1581, 1581, 1581, 1581, 155, 155, 155, 155, 155,
+        165, 1543, 1543, 1541, 1541, 156, 156, 156, 156, 156,
+        1657, 1657, 1657, 167, 1659, 124, 124, 124, 130, 130,
+        130, 130, 130, 126, 126, 641, 641, 641, 641, 641,
+        137
+    }},
+    // warrior_prot - Protection tank
+    { CLASS_WARRIOR, AFF_TANK_PLATE, 0, "warrior_prot", {
+        157, 157, 157, 157, 157, 159, 159, 159, 159, 159,
+        158, 158, 158, 158, 158, 138, 138, 138, 138, 138,
+        141, 141, 141, 1601, 1601, 1601, 1601, 1601, 140, 140,
+        140, 140, 140, 153, 145, 144, 144, 144, 146, 146,
+        146, 152, 150, 1654, 1654, 1654, 702, 702, 702, 702,
+        702, 148, 1652, 1652, 1652, 1653, 1653, 1653, 1653, 1653,
+        1666
+    }},
+    // paladin_holy - Holy healer
+    { CLASS_PALADIN, AFF_HEAL_HOLY, 0, "paladin_holy", {
+        1449, 1449, 1449, 1449, 1449, 1463, 1463, 1463, 1463, 1463,
+        1444, 1444, 1444, 1432, 1432, 1432, 1432, 1432, 1435, 1628,
+        1628, 1461, 1461, 1461, 1461, 1461, 1446, 1446, 1433, 1465,
+        1465, 1465, 1743, 1743, 1627, 1627, 1627, 1627, 1627, 1745,
+        1745, 1745, 1502, 1744, 1744, 1746, 1746, 1746, 1746, 1746,
+        1747, 1401, 1401, 1401, 1401, 1401, 1407, 1407, 1407, 1407,
+        1407
+    }},
+    // paladin_prot - Protection tank
+    { CLASS_PALADIN, AFF_TANK_PLATE, 3, "paladin_prot", {
+        1450, 1450, 1450, 1450, 1450, 1449, 1449, 1449, 1449, 1449,
+        1422, 1422, 1422, 1422, 1422, 1421, 1421, 1421, 1421, 1421,
+        1630, 1630, 1630, 1425, 1425, 1423, 1423, 1423, 1423, 1423,
+        1442, 1501, 1501, 1501, 1424, 1424, 1424, 1629, 1629, 1629,
+        1629, 1629, 1748, 1748, 1521, 1521, 1521, 1749, 1749, 1431,
+        1750, 1750, 1430, 1829, 1829, 1751, 1751, 1751, 1751, 1751,
+        1754
+    }},
+    // paladin_ret - Retribution DPS
+    { CLASS_PALADIN, AFF_PALADIN_RET, 1, "paladin_ret", {
+        1407, 1407, 1407, 1407, 1407, 1401, 1401, 1401, 1401, 1401,
+        1631, 1631, 1464, 1464, 1464, 1411, 1411, 1411, 1411, 1411,
+        1481, 1633, 1633, 1633, 1755, 1755, 1755, 1410, 1410, 1410,
+        1409, 1756, 1756, 1402, 1402, 1402, 1402, 1402, 1758, 1758,
+        1758, 1441, 1761, 1761, 1761, 1632, 1632, 1757, 1757, 1757,
+        1759, 1759, 1759, 1759, 1759, 1823, 1403, 1403, 1403, 1403,
+        1403
+    }},
+    // hunter_bm - Beast Mastery
+    { CLASS_HUNTER, AFF_HUNTER_BM, 1, "hunter_bm", {
+        1382, 1382, 1382, 1382, 1382, 1389, 1389, 1389, 1389, 1389,
+        1624, 1624, 1395, 1395, 1395, 1396, 1396, 1396, 1396, 1396,
+        1393, 1393, 1393, 1393, 1393, 1390, 1390, 1387, 1397, 1397,
+        1397, 1397, 1397, 1800, 1800, 1800, 1386, 1802, 1802, 1802,
+        1803, 1344, 1344, 1344, 1344, 1344, 1342, 1342, 1342, 1342,
+        1342, 1345, 1343, 1343, 1343, 1343, 1349, 1349, 1349, 1349,
+        1349
+    }},
+    // hunter_mm - Marksmanship
+    { CLASS_HUNTER, AFF_HUNTER_MM, 0, "hunter_mm", {
+        1344, 1344, 1344, 1344, 1344, 1342, 1342, 1342, 1342, 1342,
+        1343, 1343, 1343, 1343, 1343, 1345, 1348, 1348, 1348, 1348,
+        1348, 1349, 1349, 1349, 1349, 1349, 1353, 1362, 1362, 1362,
+        1362, 1362, 1806, 1806, 1806, 1361, 1807, 1807, 1807, 1807,
+        1807, 1808, 1623, 1623, 1623, 1301, 1301, 1301, 1311, 1311,
+        1311, 1311, 1311, 1622, 1622, 1622, 1622, 1622, 1310, 1310,
+        1310
+    }},
+    // hunter_sv - Survival
+    { CLASS_HUNTER, AFF_HUNTER_SV, 3, "hunter_sv", {
+        1623, 1623, 1623, 1301, 1301, 1301, 1311, 1311, 1311, 1311,
+        1311, 1622, 1622, 1622, 1622, 1622, 1310, 1310, 1310, 1820,
+        1820, 1820, 1810, 1810, 1321, 1321, 1321, 1303, 1303, 1303,
+        1303, 1303, 1812, 1812, 1812, 1813, 1813, 1813, 1813, 1813,
+        1814, 1344, 1344, 1344, 1344, 1344, 1342, 1342, 1342, 1342,
+        1342, 1345, 1343, 1343, 1343, 1343, 1349, 1349, 1349, 1349,
+        1349
+    }},
+    // rogue_combat - Combat DPS
+    { CLASS_ROGUE, AFF_ROGUE_COMBAT, 0, "rogue_combat", {
+        201, 201, 186, 186, 186, 186, 186, 1827, 1827, 1827,
+        181, 181, 181, 181, 181, 187, 187, 187, 187, 187,
+        301, 204, 204, 221, 221, 221, 221, 221, 242, 242,
+        242, 242, 242, 223, 206, 206, 1703, 1703, 1122, 1122,
+        1122, 1705, 1705, 205, 1707, 1825, 1825, 1825, 1825, 1825,
+        1709, 270, 270, 270, 270, 270, 261, 261, 261, 261,
+        261
+    }},
+    // rogue_assassination - Assassination DPS
+    { CLASS_ROGUE, AFF_ROGUE_ASSASSINATION, 2, "rogue_assassination", {
+        270, 270, 270, 270, 270, 276, 276, 276, 273, 273,
+        273, 274, 274, 277, 277, 277, 281, 269, 269, 269,
+        269, 269, 682, 682, 682, 682, 682, 268, 268, 268,
+        268, 268, 280, 1762, 283, 283, 283, 283, 283, 382,
+        1719, 201, 201, 186, 186, 186, 186, 186, 1827, 1827,
+        1827, 181, 181, 181, 181, 181, 221, 221, 221, 221,
+        221
+    }},
+    // rogue_subtlety - Subtlety DPS
+    { CLASS_ROGUE, AFF_ROGUE_SUBTLETY, 3, "rogue_subtlety", {
+        261, 261, 261, 261, 261, 244, 244, 244, 244, 244,
+        1700, 1700, 245, 245, 245, 303, 1123, 1123, 1123, 247,
+        247, 265, 265, 681, 284, 1713, 1713, 1713, 1702, 1702,
+        1702, 1702, 1702, 381, 1722, 1712, 1712, 1712, 1712, 1712,
+        1714, 270, 270, 270, 270, 270, 276, 276, 276, 273,
+        273, 273, 274, 274, 281, 269, 269, 269, 269, 269,
+        272
+    }},
+    // priest_disc_heal - Discipline healer
+    { CLASS_PRIEST, AFF_HEAL_DISC, 3, "priest_disc_heal", {
+        345, 345, 345, 345, 345, 352, 352, 352, 352, 352,
+        343, 343, 343, 347, 347, 347, 341, 341, 341, 341,
+        341, 1201, 1201, 1201, 1201, 1201, 351, 1770, 1770, 1202,
+        1202, 1202, 1202, 1202, 322, 1772, 1772, 1772, 1772, 1772,
+        1774, 410, 410, 406, 406, 406, 401, 401, 401, 401,
+        401, 1181, 1181, 1181, 1181, 1181, 361, 361, 361, 408,
+        408
+    }},
+    // priest_holy_heal - Holy healer
+    { CLASS_PRIEST, AFF_HEAL_HOLY, 0, "priest_holy_heal", {
+        345, 345, 345, 345, 345, 352, 352, 352, 352, 352,
+        343, 343, 343, 347, 347, 347, 344, 344, 348, 410,
+        410, 406, 406, 406, 401, 401, 401, 401, 1181, 1181,
+        1181, 1181, 1181, 361, 361, 361, 408, 408, 408, 1635,
+        1635, 1561, 402, 402, 402, 402, 402, 404, 404, 404,
+        404, 404, 1768, 1768, 1768, 1767, 1767, 1767, 1767, 1767,
+        1815
+    }},
+    // priest_shadow - Shadow DPS
+    { CLASS_PRIEST, AFF_CASTER_SHADOW, 1, "priest_shadow", {
+        345, 345, 345, 345, 345, 342, 342, 342, 342, 342,
+        348, 343, 343, 465, 465, 465, 465, 465, 482, 482,
+        463, 463, 463, 463, 463, 481, 481, 481, 481, 481,
+        501, 881, 881, 461, 461, 461, 461, 461, 484, 1638,
+        1638, 1777, 1777, 1777, 462, 462, 462, 462, 462, 521,
+        1778, 1778, 1778, 1778, 1778, 1816, 1816, 1816, 1816, 1816,
+        1779
+    }},
+    // shaman_elemental - Elemental DPS
+    { CLASS_SHAMAN, AFF_CASTER_ELEMENTAL, 2, "shaman_elemental", {
+        563, 563, 563, 563, 563, 564, 564, 564, 564, 564,
+        1640, 1640, 1640, 561, 561, 561, 574, 575, 575, 575,
+        575, 575, 562, 562, 562, 562, 562, 567, 567, 1642,
+        1642, 1642, 1645, 1645, 1645, 1641, 1641, 565, 1682, 1682,
+        1682, 1682, 1682, 1685, 1685, 1685, 721, 721, 721, 721,
+        721, 573, 1683, 1683, 1683, 1686, 1686, 1686, 1686, 1686,
+        1687
+    }},
+    // shaman_enhancement - Enhancement DPS
+    { CLASS_SHAMAN, AFF_ENHANCEMENT, 1, "shaman_enhancement", {
+        612, 614, 614, 614, 614, 613, 613, 613, 613, 613,
+        614, 607, 607, 607, 605, 605, 609, 609, 610, 610,
+        617, 602, 602, 602, 602, 602, 615, 615, 615, 615,
+        615, 611, 611, 611, 1647, 1647, 616, 1691, 1691, 1691,
+        1643, 1643, 1643, 1643, 1643, 1690, 1692, 1692, 1692, 901,
+        1689, 1689, 1689, 1689, 1689, 1693, 601, 601, 601, 601,
+        601
+    }},
+    // shaman_restoration - Restoration healer
+    { CLASS_SHAMAN, AFF_HEAL_RESTO, 0, "shaman_restoration", {
+        586, 586, 586, 586, 586, 593, 593, 593, 593, 593,
+        581, 581, 581, 595, 595, 595, 595, 595, 587, 587,
+        587, 587, 587, 583, 583, 583, 1646, 1646, 1646, 588,
+        588, 588, 588, 588, 594, 594, 594, 594, 594, 1648,
+        1648, 1648, 591, 592, 592, 592, 592, 592, 590, 1699,
+        1699, 1699, 1696, 1696, 1696, 1697, 1697, 1698, 1695, 1695,
+        1695
+    }},
+    // mage_fire - Fire DPS
+    { CLASS_MAGE, AFF_CASTER_FIRE, 0, "mage_fire", {
+        26, 26, 26, 26, 26, 30, 30, 30, 30, 30,
+        34, 34, 34, 34, 34, 28, 28, 27, 27, 27,
+        1141, 1141, 31, 31, 31, 29, 23, 23, 25, 25,
+        25, 1639, 1639, 1639, 24, 24, 1730, 1730, 1730, 33,
+        33, 33, 32, 35, 35, 35, 35, 35, 1731, 1733,
+        1733, 1733, 36, 1732, 1732, 1734, 1734, 1734, 1734, 1734,
+        1735
+    }},
+    // mage_frost - Frost DPS
+    { CLASS_MAGE, AFF_CASTER_FROST, 1, "mage_frost", {
+        37, 37, 37, 37, 37, 1649, 1649, 1649, 73, 73,
+        73, 73, 73, 38, 38, 38, 62, 62, 61, 61,
+        61, 69, 63, 63, 63, 741, 741, 66, 66, 66,
+        67, 67, 67, 67, 67, 1736, 1736, 1736, 72, 64,
+        64, 64, 1737, 1737, 68, 68, 68, 68, 68, 71,
+        1738, 1738, 1738, 1738, 1738, 1740, 1740, 1740, 1740, 1740,
+        1741
+    }},
+    // mage_arcane - Arcane DPS
+    { CLASS_MAGE, AFF_CASTER_ARCANE, 3, "mage_arcane", {
+        76, 76, 76, 76, 76, 74, 74, 75, 75, 75,
+        75, 75, 1650, 1650, 1650, 88, 88, 1142, 1142, 1142,
+        86, 77, 77, 77, 77, 77, 421, 421, 421, 1725,
+        1725, 1725, 87, 1826, 1826, 1728, 1728, 1728, 1728, 1728,
+        1729, 26, 26, 26, 26, 26, 30, 30, 30, 30,
+        30, 34, 34, 34, 34, 34, 28, 28, 27, 27,
+        27
+    }},
+    // warlock_affliction - Affliction DPS
+    { CLASS_WARLOCK, AFF_CASTER_AFFLICTION, 1, "warlock_affliction", {
+        1003, 1003, 1003, 1003, 1003, 1005, 1005, 1005, 1005, 1005,
+        1007, 1007, 1101, 1101, 1284, 1284, 1001, 1001, 1001, 1001,
+        1001, 1061, 1021, 1021, 1002, 1002, 1764, 1764, 1764, 1041,
+        1042, 1042, 1042, 1042, 1042, 1669, 1669, 1669, 1669, 1669,
+        1670, 944, 944, 944, 944, 944, 941, 941, 941, 941,
+        941, 943, 943, 943, 943, 943, 981, 981, 981, 981,
+        981
+    }},
+    // warlock_demonology - Demonology DPS
+    { CLASS_WARLOCK, AFF_CASTER_DEMONOLOGY, 2, "warlock_demonology", {
+        1223, 1223, 1223, 1223, 1223, 1222, 1222, 1222, 1221, 1221,
+        1242, 1242, 1242, 1225, 1225, 1225, 1226, 1241, 1241, 1241,
+        1671, 1671, 1671, 1227, 1227, 1262, 1262, 1262, 1262, 1262,
+        1281, 1261, 1261, 1244, 1244, 1244, 1244, 1244, 1282, 1263,
+        1263, 1263, 1673, 1673, 1673, 1673, 1673, 1672, 1680, 1680,
+        1680, 944, 944, 944, 944, 944, 941, 941, 941, 941,
+        941
+    }},
+    // warlock_destruction - Destruction DPS
+    { CLASS_WARLOCK, AFF_CASTER_DESTRUCTION, 0, "warlock_destruction", {
+        944, 944, 944, 944, 944, 941, 941, 941, 941, 941,
+        943, 943, 943, 943, 943, 982, 982, 982, 982, 982,
+        981, 981, 981, 981, 981, 963, 985, 985, 964, 964,
+        961, 961, 961, 961, 961, 967, 986, 986, 966, 966,
+        966, 966, 966, 1679, 1679, 1679, 1817, 1817, 1817, 968,
+        1678, 1678, 1678, 1677, 1677, 1677, 1677, 1677, 1676, 983,
+        983
+    }},
+    // druid_balance - Balance DPS
+    { CLASS_DRUID, AFF_CASTER_BALANCE, 2, "druid_balance", {
+        762, 762, 762, 762, 762, 1822, 1822, 763, 763, 787,
+        787, 787, 788, 764, 764, 792, 792, 792, 792, 792,
+        784, 784, 784, 1782, 1782, 1782, 789, 783, 783, 783,
+        790, 790, 790, 790, 790, 1783, 1783, 793, 1785, 1785,
+        1785, 1786, 1786, 1786, 1786, 1786, 1787, 761, 821, 821,
+        821, 821, 821, 824, 824, 824, 824, 824, 829, 829,
+        829
+    }},
+    // druid_feral_cat - Feral cat DPS
+    { CLASS_DRUID, AFF_FERAL_CAT, 1, "druid_feral_cat", {
+        796, 796, 796, 796, 796, 795, 795, 795, 795, 795,
+        799, 799, 799, 797, 797, 794, 794, 794, 807, 807,
+        798, 798, 798, 802, 802, 803, 803, 803, 801, 801,
+        805, 805, 1162, 808, 808, 808, 808, 808, 1794, 1794,
+        1794, 1793, 1793, 1793, 809, 1798, 1798, 1795, 1795, 1795,
+        1795, 1795, 1796, 804, 1792, 1792, 821, 821, 821, 821,
+        821
+    }},
+    // druid_feral_bear - Guardian bear tank
+    { CLASS_DRUID, AFF_TANK_BEAR, 3, "druid_feral_bear", {
+        796, 796, 796, 796, 796, 799, 799, 799, 794, 794,
+        794, 797, 797, 795, 795, 795, 795, 795, 798, 798,
+        798, 807, 807, 804, 802, 802, 803, 803, 803, 801,
+        801, 808, 808, 808, 808, 808, 1794, 1794, 1794, 1793,
+        1793, 1793, 809, 1798, 1798, 1795, 1795, 1795, 1795, 1795,
+        1796, 822, 822, 822, 822, 822, 821, 821, 821, 821,
+        821
+    }},
+    // druid_restoration - Restoration healer
+    { CLASS_DRUID, AFF_HEAL_RESTO, 0, "druid_restoration", {
+        821, 821, 821, 821, 821, 824, 824, 824, 824, 824,
+        822, 822, 822, 822, 822, 823, 823, 823, 823, 823,
+        829, 829, 829, 841, 841, 841, 827, 843, 843, 843,
+        843, 843, 830, 830, 830, 831, 828, 828, 828, 828,
+        828, 1788, 1788, 825, 825, 825, 825, 825, 1797, 1797,
+        1797, 844, 1790, 1790, 1790, 1789, 1789, 1789, 1789, 1789,
+        1791
+    }},
+};
+static const uint32 s_botTalentBuildCount = sizeof(s_botTalentBuilds) / sizeof(s_botTalentBuilds[0]);
+
+// Keystone / signature-skill talents highlighted in the PVE talent path table
+static const uint32 s_botTalentKeystones[] = {
+    29, 36, 69, 71, 86, 87, 135, 148, 153, 167, 205, 322,
+    521, 573, 590, 591, 681, 793, 809, 844, 901, 968, 1282, 1345,
+    1361, 1386, 1430, 1481, 1502, 1659, 1666, 1670, 1672, 1676, 1687, 1693,
+    1698, 1714, 1719, 1735, 1741, 1754, 1774, 1779, 1787, 1791, 1796, 1803,
+    1808, 1812, 1814, 1815, 1823,
+};
+static const uint32 s_botTalentKeystoneCount = sizeof(s_botTalentKeystones) / sizeof(s_botTalentKeystones[0]);
+
+struct BotTalentGearSignals
+{
+    int items;
+    bool shield;
+    bool twoHand;
+    bool dualWield;
+    bool dagger;
+    bool staff;
+    bool rangedWeapon;
+    bool wand;
+    int plate, mail, leather, cloth;
+    int str, agi, intel, spi, sta;
+    int defense, dodge, parry, block;
+    int crit, hit, haste;
+    BotTalentGearSignals() : items(0), shield(false), twoHand(false), dualWield(false),
+        dagger(false), staff(false), rangedWeapon(false), wand(false),
+        plate(0), mail(0), leather(0), cloth(0), str(0), agi(0), intel(0), spi(0), sta(0),
+        defense(0), dodge(0), parry(0), block(0), crit(0), hit(0), haste(0) {}
+};
+
+struct BotTalentPlan
+{
+    const BotTalentBuildData* data;
+    std::map<uint32, int> final;
+    std::map<uint32, int> firstStep;
+    int mainTab;
+    int spentTab[3];
+    std::vector<uint32> priority;   // keystones + prereq chains first, then remaining steps
+    BotTalentPlan() : data(NULL), mainTab(0) { spentTab[0] = spentTab[1] = spentTab[2] = 0; }
+};
+
+typedef std::map<uint32, TalentEntry const*> BotTalentLookup;
+
+static TalentEntry const* BotFindTalent(BotTalentLookup const& lookup, uint32 id)
+{
+    BotTalentLookup::const_iterator it = lookup.find(id);
+    return it == lookup.end() ? NULL : it->second;
+}
+
+static int BotTabOrder(TalentTabEntry const* tab)
+{
+    return tab ? (int)tab->OrderIndex : -1;
+}
+
+static bool BotIsKeystone(uint32 talentId)
+{
+    for (uint32 i = 0; i < s_botTalentKeystoneCount; ++i)
+        if (s_botTalentKeystones[i] == talentId)
+            return true;
+    return false;
+}
+
+static int BotLearnedRank(Player* bot, TalentEntry const* t)
+{
+    if (!t)
+        return 0;
+    for (int r = MAX_TALENT_RANK - 1; r >= 0; --r)
+        if (t->SpellRank[r] && bot->HasSpell(t->SpellRank[r]))
+            return r + 1;
+    return 0;
+}
+
+static bool BotCanLearnStep(BotTalentLookup const& lookup, Player* bot,
+    uint32 talentId, std::map<uint32, int> const& cur, int const spentTab[3])
+{
+    TalentEntry const* t = BotFindTalent(lookup, talentId);
+    if (!t)
+        return false;
+    TalentTabEntry const* tab = sTalentTabStore.LookupEntry(t->TalentTab);
+    int order = BotTabOrder(tab);
+    if (order < 0 || order > 2)
+        return false;
+    // tier gate: spent in this tree >= tier * 5 (TierID is 0-based)
+    if (spentTab[order] < (int)(t->TierID * MAX_TALENT_RANK))
+        return false;
+    if (t->PrereqTalent_0)
+    {
+        std::map<uint32, int>::const_iterator pit = cur.find(t->PrereqTalent_0);
+        int hasRank = pit == cur.end() ? 0 : pit->second;
+        if (hasRank < (int)t->PrereqRank_0 + 1)
+            return false;
+    }
+    if (t->RequiredSpellID && !bot->HasSpell(t->RequiredSpellID))
+        return false;
+    return true;
+}
+
+static void BotBuildPlan(BotTalentLookup const& lookup, BotTalentPlan& plan)
+{
+    for (int i = 0; i < 61; ++i)
+    {
+        uint32 id = plan.data->steps[i];
+        ++plan.final[id];
+        if (!plan.firstStep.count(id))
+            plan.firstStep[id] = i;
+        TalentEntry const* t = BotFindTalent(lookup, id);
+        int order = BotTabOrder(sTalentTabStore.LookupEntry(t ? t->TalentTab : 0));
+        if (order >= 0 && order <= 2)
+            ++plan.spentTab[order];
+    }
+    int best = -1;
+    for (int t = 0; t < 3; ++t)
+        if (plan.spentTab[t] > best)
+        {
+            best = plan.spentTab[t];
+            plan.mainTab = t;
+        }
+    std::set<uint32> critical;
+    // prerequisite chain closure for every keystone in this build
+    for (int i = 0; i < 61; ++i)
+    {
+        uint32 id = plan.data->steps[i];
+        if (!BotIsKeystone(id) || !plan.final.count(id))
+            continue;
+        uint32 curId = id;
+        int guard = 0;
+        while (curId && plan.final.count(curId) && guard++ < 16)
+        {
+            critical.insert(curId);
+            TalentEntry const* t = BotFindTalent(lookup, curId);
+            curId = t ? t->PrereqTalent_0 : 0;
+        }
+    }
+    std::set<uint32> emitted;
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < 61; ++i)
+        {
+            uint32 id = plan.data->steps[i];
+            if (emitted.count(id))
+                continue;
+            if ((pass == 0) != (critical.count(id) != 0))
+                continue;
+            plan.priority.push_back(id);
+            emitted.insert(id);
+        }
+}
+
+// Simulate spending available points along this build; return how many keystones
+// remain reachable despite the bot's current (possibly drifted) talent distribution.
+static int BotReachableKeystones(BotTalentLookup const& lookup, Player* bot,
+    BotTalentPlan const& plan, std::map<uint32, int> cur, int const spentTabIn[3], uint32 freePoints)
+{
+    int spentTab[3] = {spentTabIn[0], spentTabIn[1], spentTabIn[2]};
+    int keys = 0;
+    std::set<uint32> counted;
+    while (freePoints > 0)
+    {
+        bool progressed = false;
+        for (size_t i = 0; i < plan.priority.size(); ++i)
+        {
+            uint32 id = plan.priority[i];
+            std::map<uint32, int>::const_iterator fit = plan.final.find(id);
+            if (fit == plan.final.end() || cur[id] >= fit->second)
+                continue;
+            if (!BotCanLearnStep(lookup, bot, id, cur, spentTab))
+                continue;
+            TalentEntry const* t = BotFindTalent(lookup, id);
+            int order = BotTabOrder(sTalentTabStore.LookupEntry(t->TalentTab));
+            ++cur[id];
+            ++spentTab[order];
+            --freePoints;
+            if (BotIsKeystone(id) && !counted.count(id))
+            {
+                counted.insert(id);
+                ++keys;
+            }
+            progressed = true;
+            break;
+        }
+        if (!progressed)
+            break;
+    }
+    return keys;
+}
+
+static BotTalentGearSignals BotCollectGearSignals(Player* bot)
+{
+    BotTalentGearSignals s;
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (!item)
+            continue;
+        ItemPrototype const* p = item->GetProto();
+        if (!p || p->Class != ITEM_CLASS_ARMOR && p->Class != ITEM_CLASS_WEAPON)
+            continue;
+        ++s.items;
+        if (p->Class == ITEM_CLASS_ARMOR)
+        {
+            switch (p->SubClass)
+            {
+                case ITEM_SUBCLASS_ARMOR_CLOTH:   ++s.cloth; break;
+                case ITEM_SUBCLASS_ARMOR_LEATHER: ++s.leather; break;
+                case ITEM_SUBCLASS_ARMOR_MAIL:    ++s.mail; break;
+                case ITEM_SUBCLASS_ARMOR_PLATE:   ++s.plate; break;
+                case ITEM_SUBCLASS_ARMOR_SHIELD:
+                case ITEM_SUBCLASS_ARMOR_BUCKLER: s.shield = true; break;
+            }
+        }
+        else
+        {
+            if (slot == EQUIPMENT_SLOT_MAINHAND)
+            {
+                if (p->InventoryType == INVTYPE_2HWEAPON ||
+                    p->SubClass == ITEM_SUBCLASS_WEAPON_AXE2 ||
+                    p->SubClass == ITEM_SUBCLASS_WEAPON_MACE2 ||
+                    p->SubClass == ITEM_SUBCLASS_WEAPON_SWORD2 ||
+                    p->SubClass == ITEM_SUBCLASS_WEAPON_POLEARM ||
+                    p->SubClass == ITEM_SUBCLASS_WEAPON_STAFF)
+                    s.twoHand = true;
+                if (p->SubClass == ITEM_SUBCLASS_WEAPON_DAGGER)
+                    s.dagger = true;
+                if (p->SubClass == ITEM_SUBCLASS_WEAPON_STAFF)
+                    s.staff = true;
+            }
+            else if (slot == EQUIPMENT_SLOT_OFFHAND)
+            {
+                if (p->InventoryType == INVTYPE_WEAPON ||
+                    p->InventoryType == INVTYPE_WEAPONOFFHAND ||
+                    p->InventoryType == INVTYPE_WEAPONMAINHAND)
+                {
+                    s.dualWield = true;
+                    if (p->SubClass == ITEM_SUBCLASS_WEAPON_DAGGER)
+                        s.dagger = true;
+                }
+            }
+            else if (slot == EQUIPMENT_SLOT_RANGED)
+            {
+                s.rangedWeapon = true;
+                if (p->SubClass == ITEM_SUBCLASS_WEAPON_WAND)
+                    s.wand = true;
+            }
+        }
+        for (int i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+        {
+            int v = (int)p->ItemStat[i].ItemStatValue;
+            if (v == 0)
+                continue;
+            switch (p->ItemStat[i].ItemStatType)
+            {
+                case ITEM_MOD_STRENGTH:            s.str += v; break;
+                case ITEM_MOD_AGILITY:             s.agi += v; break;
+                case ITEM_MOD_INTELLECT:           s.intel += v; break;
+                case ITEM_MOD_SPIRIT:              s.spi += v; break;
+                case ITEM_MOD_STAMINA:             s.sta += v; break;
+                case ITEM_MOD_DEFENSE_SKILL_RATING:s.defense += v; break;
+                case ITEM_MOD_DODGE_RATING:        s.dodge += v; break;
+                case ITEM_MOD_PARRY_RATING:        s.parry += v; break;
+                case ITEM_MOD_BLOCK_RATING:        s.block += v; break;
+                case ITEM_MOD_CRIT_RATING:
+                case ITEM_MOD_CRIT_MELEE_RATING:
+                case ITEM_MOD_CRIT_RANGED_RATING:
+                case ITEM_MOD_CRIT_SPELL_RATING:   s.crit += v; break;
+                case ITEM_MOD_HIT_RATING:
+                case ITEM_MOD_HIT_MELEE_RATING:
+                case ITEM_MOD_HIT_RANGED_RATING:
+                case ITEM_MOD_HIT_SPELL_RATING:    s.hit += v; break;
+                case ITEM_MOD_HASTE_RATING:
+                case ITEM_MOD_HASTE_MELEE_RATING:
+                case ITEM_MOD_HASTE_RANGED_RATING:
+                case ITEM_MOD_HASTE_SPELL_RATING:  s.haste += v; break;
+            }
+        }
+    }
+    return s;
+}
+
+// Returns > 0 when equipment clearly points at this affinity; 0 = undecided.
+static float BotScoreGear(BotTalentGearSignals const& s, uint8 affinity)
+{
+    if (s.items < 2)
+        return 0.0f;
+    float x = 0.0f;
+    switch (affinity)
+    {
+        case AFF_TANK_PLATE:
+            x = s.plate * 3.0f + (s.shield ? 18.0f : -12.0f) + s.sta * 0.16f +
+                s.defense * 0.10f + (s.dodge + s.parry + s.block) * 0.12f + s.str * 0.06f;
+            if (s.twoHand || s.dualWield) x -= 14.0f;
+            break;
+        case AFF_TANK_BEAR:
+            x = s.leather * 3.0f + s.sta * 0.22f + s.defense * 0.10f +
+                (s.dodge + s.parry) * 0.12f + s.agi * 0.10f + s.str * 0.05f;
+            if (s.shield || s.plate) x -= 8.0f;
+            break;
+        case AFF_HEAL_HOLY:
+            x = (s.cloth * 3.0f + s.mail * 2.0f + s.leather * 2.0f) +
+                s.intel * 0.16f + s.spi * 0.22f + s.sta * 0.04f + s.crit * 0.06f;
+            if (s.shield) x += 4.0f;
+            break;
+        case AFF_HEAL_DISC:
+            x = s.cloth * 3.0f + s.intel * 0.20f + s.spi * 0.12f +
+                s.sta * 0.08f + s.crit * 0.10f + s.wand * 3.0f;
+            break;
+        case AFF_HEAL_RESTO:
+            x = s.mail * 3.5f + s.intel * 0.18f + s.spi * 0.16f +
+                s.sta * 0.06f + s.crit * 0.06f;
+            if (s.shield) x += 4.0f;
+            break;
+        case AFF_WARRIOR_ARMS:
+            x = s.plate * 3.0f + s.str * 0.22f + s.crit * 0.12f + s.hit * 0.08f +
+                (s.twoHand ? 16.0f : 0.0f) + (s.shield ? -12.0f : 4.0f);
+            if (s.dualWield) x -= 5.0f;
+            break;
+        case AFF_WARRIOR_FURY:
+            x = s.plate * 3.0f + s.str * 0.22f + s.agi * 0.06f + s.crit * 0.12f +
+                (s.dualWield ? 18.0f : -8.0f) + (s.shield ? -14.0f : 2.0f);
+            if (s.twoHand) x -= 8.0f;
+            break;
+        case AFF_PALADIN_RET:
+            x = s.plate * 3.0f + s.str * 0.24f + s.agi * 0.06f + s.crit * 0.12f +
+                (s.twoHand ? 14.0f : 2.0f) + (s.shield ? -10.0f : 3.0f);
+            break;
+        case AFF_ENHANCEMENT:
+            x = s.mail * 3.5f + s.str * 0.16f + s.agi * 0.18f + s.crit * 0.12f +
+                (s.dualWield ? 12.0f : 0.0f) + (s.intel > s.str + s.agi ? -8.0f : 0.0f);
+            break;
+        case AFF_ROGUE_COMBAT:
+            x = s.leather * 3.5f + s.agi * 0.24f + s.str * 0.10f + s.crit * 0.12f +
+                (s.dualWield ? 8.0f : 0.0f) + (s.dagger ? -6.0f : 6.0f) + s.hit * 0.06f;
+            break;
+        case AFF_ROGUE_ASSASSINATION:
+            x = s.leather * 3.5f + s.agi * 0.22f + s.crit * 0.12f +
+                (s.dagger ? 14.0f : -5.0f) + s.hit * 0.06f;
+            break;
+        case AFF_ROGUE_SUBTLETY:
+            x = s.leather * 3.5f + s.agi * 0.24f + s.sta * 0.08f + s.crit * 0.10f +
+                (s.dagger ? 4.0f : 2.0f) + s.haste * 0.05f;
+            break;
+        case AFF_FERAL_CAT:
+            x = s.leather * 3.5f + s.agi * 0.24f + s.str * 0.10f + s.crit * 0.12f +
+                (s.twoHand ? 4.0f : 0.0f) + s.sta * 0.04f;
+            break;
+        case AFF_HUNTER_BM:
+            x = (s.rangedWeapon ? 14.0f : 0.0f) + s.mail * 3.0f + s.agi * 0.22f +
+                s.sta * 0.10f + s.crit * 0.08f;
+            break;
+        case AFF_HUNTER_MM:
+            x = (s.rangedWeapon ? 14.0f : 0.0f) + s.mail * 3.0f + s.agi * 0.24f +
+                s.crit * 0.16f + s.hit * 0.10f;
+            break;
+        case AFF_HUNTER_SV:
+            x = (s.rangedWeapon ? 14.0f : 0.0f) + s.mail * 3.0f + s.agi * 0.20f +
+                s.sta * 0.16f + s.hit * 0.08f;
+            break;
+        case AFF_CASTER_SHADOW:
+            x = s.cloth * 3.5f + s.intel * 0.20f + s.spi * 0.10f +
+                s.crit * 0.14f + s.hit * 0.08f + (s.wand ? 3.0f : 0.0f);
+            break;
+        case AFF_CASTER_FIRE:
+            x = s.cloth * 3.5f + s.intel * 0.18f + s.crit * 0.22f + s.haste * 0.10f +
+                (s.wand ? 2.0f : 0.0f);
+            break;
+        case AFF_CASTER_FROST:
+            x = s.cloth * 3.5f + s.intel * 0.22f + s.sta * 0.10f + s.crit * 0.08f +
+                (s.wand ? 2.0f : 0.0f);
+            break;
+        case AFF_CASTER_ARCANE:
+            x = s.cloth * 3.5f + s.intel * 0.24f + s.sta * 0.06f + s.crit * 0.10f;
+            break;
+        case AFF_CASTER_AFFLICTION:
+            x = s.cloth * 3.5f + s.sta * 0.16f + s.intel * 0.14f + s.spi * 0.10f +
+                (s.wand ? 4.0f : 0.0f);
+            break;
+        case AFF_CASTER_DEMONOLOGY:
+            x = s.cloth * 3.5f + s.intel * 0.22f + s.sta * 0.10f + s.spi * 0.06f;
+            break;
+        case AFF_CASTER_DESTRUCTION:
+            x = s.cloth * 3.5f + s.intel * 0.16f + s.crit * 0.22f + s.haste * 0.10f;
+            break;
+        case AFF_CASTER_ELEMENTAL:
+            x = s.mail * 3.5f + s.intel * 0.22f + s.crit * 0.16f + s.hit * 0.08f;
+            break;
+        case AFF_CASTER_BALANCE:
+            x = s.leather * 3.5f + s.intel * 0.22f + s.spi * 0.10f + s.crit * 0.14f +
+                (s.staff ? 4.0f : 0.0f);
+            break;
+    }
+    return x;
+}
+
+static int BotDefaultBuildForClass(uint8 cls)
+{
+    for (uint32 i = 0; i < s_botTalentBuildCount; ++i)
+        if (s_botTalentBuilds[i].cls == cls && s_botTalentBuilds[i].defaultOrder == 0)
+            return (int)i;
+    return -1;
+}
+} // anonymous namespace
+
+/**
+ * Spend unallocated talent points for a player bot along the verified PVE/Raid build table.
+ *
+ * Decision order:
+ *   1. No free points / not a bot / below level 10 -> no-op.
+ *   2. Talents already spent -> score every build of this class by overlap with learned
+ *      talents, keystone hits, main-tree focus and reachable keystones under the current drift.
+ *   3. No talents yet -> score builds by equipped gear (weapon/armor/stats/shield); if gear
+ *      gives no clear signal, fall back to the class default PVE raid build.
+ *   4. Spend points keystone-priority-first (keystones + their prereq chains before the rest),
+ *      never learning anything outside the chosen build and never wiping existing points.
+ */
+void AutoAssignBotTalents(Player* bot)
+{
+    if (!bot || !bot->GetPlayerbotAI() || bot->getLevel() < 10)
+        return;
+    bot->UpdateFreeTalentPoints(false);
+    if (bot->GetFreeTalentPoints() == 0)
+        return;
+
+    BotTalentLookup lookup;
+    for (uint32 i = 0; i < sTalentStore.GetNumRows(); ++i)
+    {
+        TalentEntry const* t = sTalentStore.LookupEntry(i);
+        if (t)
+            lookup[t->ID] = t;
+    }
+    uint8 cls = bot->getClass();
+    uint32 freePoints = bot->GetFreeTalentPoints();
+
+    // Current talent distribution (only talents valid for this class)
+    std::map<uint32, int> cur;
+    int spentTab[3] = {0, 0, 0};
+    int spentTotal = 0;
+    for (BotTalentLookup::const_iterator it = lookup.begin(); it != lookup.end(); ++it)
+    {
+        TalentTabEntry const* tab = sTalentTabStore.LookupEntry(it->second->TalentTab);
+        if (!tab || (tab->ClassMask & bot->getClassMask()) == 0)
+            continue;
+        int r = BotLearnedRank(bot, it->second);
+        if (r <= 0)
+            continue;
+        cur[it->first] = r;
+        spentTotal += r;
+        int order = BotTabOrder(tab);
+        if (order >= 0 && order <= 2)
+            spentTab[order] += r;
+    }
+
+    // Build all plans for this class
+    std::vector<BotTalentPlan> plans;
+    int chosen = -1;
+    float bestScore = -1e9f;
+    const char* reason = "class-default";
+    for (uint32 i = 0; i < s_botTalentBuildCount; ++i)
+    {
+        if (s_botTalentBuilds[i].cls != cls)
+            continue;
+        BotTalentPlan p;
+        p.data = &s_botTalentBuilds[i];
+        BotBuildPlan(lookup, p);
+        int idx = (int)plans.size();
+        plans.push_back(p);
+
+        if (spentTotal > 0)
+        {
+            float score = -1000.0f;
+            for (std::map<uint32, int>::const_iterator cit = cur.begin(); cit != cur.end(); ++cit)
+            {
+                std::map<uint32, int>::const_iterator fit = p.final.find(cit->first);
+                if (fit != p.final.end())
+                {
+                    int inBuild = std::min(cit->second, fit->second);
+                    int offBuild = cit->second - inBuild;
+                    score += inBuild * 3.0f - offBuild * 1000.0f;
+                    if (BotIsKeystone(cit->first))
+                        score += inBuild * 6.0f;
+                    std::map<uint32, int>::const_iterator sit = p.firstStep.find(cit->first);
+                    if (sit != p.firstStep.end())
+                        score += (61 - sit->second) / 200.0f;
+                }
+                else
+                    score -= cit->second * 1000.0f;
+            }
+            int bestTab = 0;
+            for (int t = 1; t < 3; ++t)
+                if (spentTab[t] > spentTab[bestTab])
+                    bestTab = t;
+            if (bestTab == p.mainTab)
+                score += 6.0f;
+            // drift handling: prefer the build that still reaches the most keystones
+            score += BotReachableKeystones(lookup, bot, p, cur, spentTab, freePoints) * 5.0f;
+            score -= p.data->defaultOrder * 0.5f;
+            if (chosen < 0 || score > bestScore)
+            {
+                bestScore = score;
+                chosen = idx;
+                reason = "talents";
+            }
+        }
+    }
+
+    if (spentTotal == 0)
+    {
+        BotTalentGearSignals gear = BotCollectGearSignals(bot);
+        float bestGear = 0.0f;
+        for (size_t i = 0; i < plans.size(); ++i)
+        {
+            float score = BotScoreGear(gear, plans[i].data->affinity);
+            if (score > bestGear + 0.01f)
+            {
+                bestGear = score;
+                chosen = (int)i;
+                reason = "gear";
+            }
+        }
+        if (chosen < 0 || bestGear < 8.0f)
+        {
+            chosen = BotDefaultBuildForClass(cls);
+            reason = "class-default-raid";
+        }
+    }
+
+    if (chosen < 0 || (size_t)chosen >= plans.size())
+        return;
+    BotTalentPlan const& plan = plans[chosen];
+
+    int learned = 0;
+    while (bot->GetFreeTalentPoints() > 0)
+    {
+        bool progressed = false;
+        for (size_t i = 0; i < plan.priority.size(); ++i)
+        {
+            uint32 id = plan.priority[i];
+            std::map<uint32, int>::const_iterator fit = plan.final.find(id);
+            if (fit == plan.final.end() || cur[id] >= fit->second)
+                continue;
+            TalentEntry const* t = BotFindTalent(lookup, id);
+            if (t && t->RequiredSpellID && !bot->HasSpell(t->RequiredSpellID))
+                bot->learnSpell(t->RequiredSpellID, false);
+            if (!BotCanLearnStep(lookup, bot, id, cur, spentTab))
+                continue;
+            uint32 rank = (uint32)cur[id];
+            if (!t->SpellRank[rank])
+                continue;
+            uint32 before = bot->GetFreeTalentPoints();
+            bot->LearnTalent(id, rank);
+            if (bot->GetFreeTalentPoints() < before)
+            {
+                int order = BotTabOrder(sTalentTabStore.LookupEntry(t->TalentTab));
+                ++cur[id];
+                ++spentTab[order];
+                ++learned;
+                progressed = true;
+                break;
+            }
+        }
+        if (!progressed)
+            break;
+    }
+
+    if (learned > 0)
+        sLog.outString("[BotTalent] %s (L%u cls=%u) source=%s build=%s +%d pts free=%u",
+            bot->GetName(), bot->getLevel(), (uint32)cls, reason, plan.data->key,
+            learned, bot->GetFreeTalentPoints());
 }

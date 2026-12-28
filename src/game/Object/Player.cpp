@@ -81,6 +81,8 @@
 
 #ifdef ENABLE_PLAYERBOTS
 #include "playerbot.h"
+
+void AutoAssignBotTalents(Player* bot);
 #endif
 
 #include <cmath>
@@ -2523,6 +2525,9 @@ void Player::GiveLevel(uint32 level)
     SetCreateMana(classInfo.basemana);
 
     InitTalentForLevel();
+    // Bot auto-talent assignment on level-up (no-op when no free points)
+    if (m_playerbotAI)
+        AutoAssignBotTalents(this);
     InitTaxiNodesForLevel();
 
     UpdateAllStats();
