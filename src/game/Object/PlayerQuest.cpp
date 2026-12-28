@@ -464,6 +464,11 @@ bool Player::CanCompleteQuest(uint32 quest_id) const
     {
         for (int i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
         {
+            // ItemAddedQuestCheck() increments m_itemcount[] before StoreItem()
+            // puts the new item into the inventory, so GetItemCount() is still
+            // one short when CanCompleteQuest() is called from that path.
+            // The cached counter is authoritative for completion; login
+            // reconciliation keeps it in sync with actual inventory.
             if (qInfo->ReqItemCount[i] != 0 && q_status.m_itemcount[i] < qInfo->ReqItemCount[i])
             {
                 return false;
@@ -2027,7 +2032,7 @@ void Player::ItemRemovedQuestCheck(uint32 entry, uint32 count)
                 if (curitemcount < reqitemcount + count)
                 {
                     uint32 remitemcount = (curitemcount <= reqitemcount ? count : count + reqitemcount - curitemcount);
-                    q_status.m_itemcount[j] = curitemcount - remitemcount;
+                    q_status.m_itemcount[j] = (remitemcount < curitemcount) ? (curitemcount - remitemcount) : 0;
                     if (q_status.uState != QUEST_NEW)
                     {
                         q_status.uState = QUEST_CHANGED;
@@ -2438,7 +2443,10 @@ bool Player::HasQuestForItem(uint32 itemid) const
             // This part for ReqItem drop
             for (int j = 0; j < QUEST_ITEM_OBJECTIVES_COUNT; ++j)
             {
-                if (itemid == qinfo->ReqItemId[j] && q_status.m_itemcount[j] < qinfo->ReqItemCount[j])
+                // Trust actual inventory over the cached counter: if the counter
+                // drifted above the real item count, quest-only drops would be
+                // suppressed even though the player has not collected the items.
+                if (itemid == qinfo->ReqItemId[j] && GetItemCount(itemid, true) < qinfo->ReqItemCount[j])
                 {
                     return true;
                 }
