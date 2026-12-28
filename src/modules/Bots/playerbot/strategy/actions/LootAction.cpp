@@ -111,14 +111,19 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
     }
 
     bot->GetMotionMaster()->Clear();
+    // Some herbalism/mining-classified locks (e.g. Plant Bundle, lock 259) carry
+    // a zero skill requirement and can be opened by any character. Only require
+    // the profession when the lock actually needs skill.
+    bool const needsProfession = lootObject.reqSkillValue > 0;
+
     if (lootObject.skillId == SKILL_MINING)
     {
-        return ai->HasSkill(SKILL_MINING) ? ai->CastSpell(MINING, bot) : false;
+        return (!needsProfession || ai->HasSkill(SKILL_MINING)) ? ai->CastSpell(MINING, bot) : false;
     }
 
     if (lootObject.skillId == SKILL_HERBALISM)
     {
-        return ai->HasSkill(SKILL_HERBALISM) ? ai->CastSpell(HERB_GATHERING, bot) : false;
+        return (!needsProfession || ai->HasSkill(SKILL_HERBALISM)) ? ai->CastSpell(HERB_GATHERING, bot) : false;
     }
 
     uint32 spellId = GetOpeningSpell(lootObject);
