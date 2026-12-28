@@ -751,7 +751,11 @@ void Spell::EffectFeedPet(SpellEffectIndex eff_idx)
 
     uint32 count = 1;
     _player->DestroyItemCount(foodItem, count, true);
-    // TODO: fix crash when a spell has two effects, both pointed at the same item target
+
+    // DestroyItemCount can delete foodItem; m_CastItem and m_targets still hold
+    // a raw pointer to it and later cast cleanup (e.g. Item::GetProto()) would
+    // dereference freed memory. Drop both before triggering the benefit spell.
+    ClearCastItem();
 
     m_caster->CastCustomSpell(m_caster, m_spellInfo->EffectTriggerSpell[eff_idx], &benefit, NULL, NULL, true);
 }
