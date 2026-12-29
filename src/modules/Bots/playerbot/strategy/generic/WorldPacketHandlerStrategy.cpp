@@ -40,6 +40,13 @@ void WorldPacketHandlerStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
         NextAction::array(0,
             new NextAction("trainer", relevance), new NextAction("vendor", relevance), NULL)));
 
+    // A plain vendor has no gossip/quest flags, so the client sends
+    // CMSG_LIST_INVENTORY directly when the master opens it. Only run the
+    // vendor pass here; no trainer or quest actions are relevant.
+    triggers.push_back(new TriggerNode(
+        "list inventory",
+        NextAction::array(0, new NextAction("vendor", relevance), NULL)));
+
     triggers.push_back(new TriggerNode(
         "activate taxi",
         NextAction::array(0, new NextAction("remember taxi", relevance), new NextAction("taxi", relevance), NULL)));
