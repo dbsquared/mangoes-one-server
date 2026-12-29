@@ -1,6 +1,7 @@
 #include "botpch.h"
 #include "../../playerbot.h"
 #include "AcceptQuestAction.h"
+#include "PlayerRegistry.h"
 
 using namespace ai;
 
@@ -227,11 +228,45 @@ void AcceptQuestsAction::ProcessQuestsDone(WorldObject* questGiver)
 
 bool AcceptQuestShareAction::Execute(Event event)
 {
+    WorldPacket& p = event.getPacket();
+    p.rpos(0);
+
+    // Quests with QUEST_FLAGS_PARTY_ACCEPT (typical for escort quests) are
+    // auto-shared by the server via SMSG_QUEST_CONFIRM_ACCEPT. Bots have no
+    // client to send CMSG_QUEST_CONFIRM_ACCEPT, so replay the confirmation
+    // through the normal server handler.
+    if (p.GetOpcode() == SMSG_QUEST_CONFIRM_ACCEPT)
+    {
+        uint32 confirmQuest;
+        p >> confirmQuest;
+        Quest const* confirmInfo = sObjectMgr.GetQuestTemplate(confirmQuest);
+        Player* bot = ai->GetBot();
+        if (!confirmInfo || !confirmInfo->HasQuestFlag(QUEST_FLAGS_PARTY_ACCEPT) || !bot->GetDividerGuid())
+        {
+            return false;
+        }
+
+        ObjectGuid dividerGuid = bot->GetDividerGuid();
+        WorldPacket confirm(CMSG_QUEST_CONFIRM_ACCEPT, 4);
+        confirm << confirmQuest;
+        bot->GetSession()->HandleQuestConfirmAccept(confirm);
+
+        bool accepted = bot->GetQuestStatus(confirmQuest) != QUEST_STATUS_NONE &&
+            bot->GetQuestStatus(confirmQuest) != QUEST_STATUS_AVAILABLE;
+        if (accepted)
+        {
+            if (Player* divider = sPlayerRegistry.Find(dividerGuid))
+            {
+                divider->SendPushToPartyResponse(bot, QUEST_PARTY_MSG_ACCEPT_QUEST);
+            }
+            ai->TellMaster("Quest accepted");
+        }
+        return accepted;
+    }
+
     Player* master = GetMaster();
     Player *bot = ai->GetBot();
 
-    WorldPacket& p = event.getPacket();
-    p.rpos(0);
     uint32 quest;
     p >> quest;
     Quest const* qInfo = sObjectMgr.GetQuestTemplate(quest);
