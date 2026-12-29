@@ -41,7 +41,11 @@ list<ObjectGuid> NearestGameObjects::Calculate()
     for(list<GameObject*>::iterator tIter = targets.begin(); tIter != targets.end(); ++tIter)
     {
         GameObject* go = *tIter;
-        if (bot->IsWithinLOSInMap(go))
+        // IsWithinLOSInMap() uses the static terrain/WMO/M2 BVH, which can report
+        // a blocked sight line even at melee range on some terrain (e.g. Iris Lake
+        // isle, where Elune's Tear GO 19015 sits). Manual right-click only checks
+        // reach, so accept nearby interactable objects regardless of static LOS.
+        if (bot->IsWithinLOSInMap(go) || bot->GetDistance(go) <= INTERACTION_DISTANCE)
         {
             result.push_back(go->GetObjectGuid());
         }

@@ -200,9 +200,13 @@ bool OpenLootAction::CanOpenLock(LootObject& lootObject, const SpellEntry* pSpel
 {
     for (int effIndex = 0; effIndex <= EFFECT_INDEX_2; effIndex++)
     {
+        // Unused effect slots are 0 on ordinary open-lock spells (e.g. 6478
+        // has Effect[0]=OPEN_LOCK, Effect[1]=Effect[2]=0). Skip them instead
+        // of rejecting the whole spell, otherwise GetOpeningSpell() falls
+        // back to openGoSpell (6477, lock type 12) and cannot open lock 43/259.
         if (pSpellInfo->Effect[effIndex] != SPELL_EFFECT_OPEN_LOCK && pSpellInfo->Effect[effIndex] != SPELL_EFFECT_SKINNING)
         {
-            return false;
+            continue;
         }
 
         uint32 lockId = go->GetGOInfo()->GetLockId();
