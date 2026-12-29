@@ -11,6 +11,7 @@ namespace ai
         WorldPacketTriggerContext()
         {
             creators["gossip hello"] = &WorldPacketTriggerContext::gossip_hello;
+            creators["list inventory"] = &WorldPacketTriggerContext::list_inventory;
             creators["group invite"] = &WorldPacketTriggerContext::group_invite;
             creators["group set leader"] = &WorldPacketTriggerContext::group_set_leader;
             creators["not enough money"] = &WorldPacketTriggerContext::no_money;
@@ -73,6 +74,7 @@ namespace ai
         static Trigger* within_area_trigger(PlayerbotAI* ai) { return new WithinAreaTrigger(ai); }
         static Trigger* resurrect_request(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "resurrect request"); }
         static Trigger* gossip_hello(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "gossip hello"); }
+        static Trigger* list_inventory(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "list inventory"); }
         static Trigger* group_invite(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "group invite"); }
         static Trigger* group_set_leader(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "group set leader"); }
         static Trigger* no_money(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "not enough money"); }
