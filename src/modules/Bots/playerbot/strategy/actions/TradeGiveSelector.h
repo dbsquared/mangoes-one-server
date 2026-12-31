@@ -106,6 +106,29 @@ namespace tradegive
         }
     }
 
+    // Class practice items that carry no spell requirement in the item data
+    // but are only useful to one class. Rogues pick Practice Lock (6712)
+    // with their Lockpicking skill.
+    inline bool IsClassPracticeItem(uint32 itemId, uint8 cls)
+    {
+        return itemId == 6712 && cls == CLASS_ROGUE;
+    }
+
+    // True when a Lock.dbc row offers a Lockpicking case (rogue lockboxes).
+    // Mirrors Spell::CanOpenLock(): Type == LOCK_KEY_SKILL and the lock index
+    // is LOCKTYPE_PICKLOCK.
+    inline bool LockNeedsLockpicking(uint32 const* types, uint32 const* indexes)
+    {
+        for (uint32 j = 0; j < 8; ++j)
+        {
+            if (types[j] == LOCK_KEY_SKILL && indexes[j] == LOCKTYPE_PICKLOCK)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // One non-empty effect of an on-use spell, flattened over all on-use spells
     // of the item.
     struct Effect
@@ -135,6 +158,7 @@ namespace tradegive
         uint32 totemCategory;
 
         bool onUse;                        // item has an on-use spell
+        bool requiresLockpicking;          // lock opens with Lockpicking (Lock.dbc)
         uint32 recipeSkill;                // profession skill taught by recipe subclass (0 if none)
         uint32 recipeTaughtSpell;          // spell learned by using the recipe (0 if unknown)
 
@@ -424,6 +448,13 @@ namespace tradegive
             return false;
         }
 
+        // Locked things a rogue can open with Lockpicking (lockboxes, locked
+        // chests) stay with rogues; other classes hand them over.
+        if (item.requiresLockpicking && bot.cls == CLASS_ROGUE)
+        {
+            return false;
+        }
+
         switch (item.itemClass)
         {
             case ITEM_CLASS_TRADE_GOODS:
@@ -440,6 +471,13 @@ namespace tradegive
                 // MISC on-use items (Hearthstone, lures, mounts, ...) are not
                 // materials; keep them regardless of requirements.
                 if (item.itemClass == ITEM_CLASS_MISC && item.onUse)
+                {
+                    return false;
+                }
+
+                // Class practice items (the rogue's Practice Lock) stay with
+                // the class able to use them.
+                if (IsClassPracticeItem(item.itemId, bot.cls))
                 {
                     return false;
                 }
