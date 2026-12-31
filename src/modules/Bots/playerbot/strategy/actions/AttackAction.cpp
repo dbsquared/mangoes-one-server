@@ -4,6 +4,7 @@
 #include "MovementGenerator.h"
 #include "CreatureAI.h"
 #include "../../LootObjectStack.h"
+#include "../CCCheck.h"
 
 using namespace ai;
 
@@ -36,11 +37,28 @@ bool AttackMyTargetAction::Execute(Event event)
         }
     }
 
-    return Attack(ai->GetUnit(guid));
+    Unit* target = ai->GetUnit(guid);
+
+    // Player typed ~attack on the star-marked polymorph target: release the
+    // star so the whole party is free to attack it.
+    Group* group = bot->GetGroup();
+    if (target && group && group->GetTargetIcon(0) == target->GetObjectGuid())
+    {
+        group->SetTargetIcon(0, ObjectGuid());
+    }
+
+    return Attack(target);
 }
 
 bool AttackAction::Attack(Unit* target)
 {
+    // Priests must never start melee/auto attacks on CC'd targets (mage sheep,
+    // sap, fear, banish, roots, etc.), including via dps/tank assist.
+    if (target && bot->getClass() == CLASS_PRIEST && IsCrowdControlledUnit(target))
+    {
+        return false;
+    }
+
     MotionMaster &mm = *bot->GetMotionMaster();
     if (mm.GetCurrentMovementGeneratorType() == FLIGHT_MOTION_TYPE || bot->IsTaxiFlying())
     {

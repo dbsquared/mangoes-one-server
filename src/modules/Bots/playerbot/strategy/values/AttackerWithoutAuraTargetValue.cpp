@@ -2,6 +2,7 @@
 #include "../../playerbot.h"
 #include "AttackerWithoutAuraTargetValue.h"
 #include "../../PlayerbotAIConfig.h"
+#include "../CCCheck.h"
 
 using namespace ai;
 
@@ -12,7 +13,7 @@ Unit* AttackerWithoutAuraTargetValue::Calculate()
     for (list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); ++i)
     {
         Unit* unit = ai->GetUnit(*i);
-        if (!unit || unit == target)
+        if (!unit || unit == target || IsCrowdControlledUnit(unit))
         {
             continue;
         }

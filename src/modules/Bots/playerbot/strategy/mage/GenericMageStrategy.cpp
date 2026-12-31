@@ -137,6 +137,10 @@ void GenericMageStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
         NextAction::array(0, new NextAction("polymorph", 30.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "clear polymorph marker",
+        NextAction::array(0, new NextAction("clear polymorph marker", 29.0f), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "spellsteal",
         NextAction::array(0, new NextAction("spellsteal", 40.0f), NULL)));
 

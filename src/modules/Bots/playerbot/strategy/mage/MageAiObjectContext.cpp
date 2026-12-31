@@ -101,10 +101,12 @@ namespace ai
                 creators["missile barrage"] = &TriggerFactoryInternal::missile_barrage;
                 creators["arcane blast"] = &TriggerFactoryInternal::arcane_blast;
                 creators["counterspell on enemy healer"] = &TriggerFactoryInternal::counterspell_enemy_healer;
+                creators["clear polymorph marker"] = &TriggerFactoryInternal::clear_polymorph_marker;
 
             }
 
         private:
+            static Trigger* clear_polymorph_marker(PlayerbotAI* ai) { return new PolymorphMarkerClearTrigger(ai); }
             static Trigger* hot_streak(PlayerbotAI* ai) { return new HotStreakTrigger(ai); }
             static Trigger* fireball(PlayerbotAI* ai) { return new FireballTrigger(ai); }
             static Trigger* pyroblast(PlayerbotAI* ai) { return new PyroblastTrigger(ai); }
@@ -173,9 +175,11 @@ namespace ai
                 creators["arcane barrage"] = &AiObjectContextInternal::arcane_barrage;
                 creators["arcane missiles"] = &AiObjectContextInternal::arcane_missiles;
                 creators["counterspell on enemy healer"] = &AiObjectContextInternal::counterspell_on_enemy_healer;
+                creators["clear polymorph marker"] = &AiObjectContextInternal::clear_polymorph_marker;
             }
 
         private:
+            static Action* clear_polymorph_marker(PlayerbotAI* ai) { return new ClearPolymorphMarkerAction(ai); }
             static Action* arcane_missiles(PlayerbotAI* ai) { return new CastArcaneMissilesAction(ai); }
             static Action* arcane_barrage(PlayerbotAI* ai) { return new CastArcaneBarrageAction(ai); }
             static Action* arcane_blast(PlayerbotAI* ai) { return new CastArcaneBlastAction(ai); }
