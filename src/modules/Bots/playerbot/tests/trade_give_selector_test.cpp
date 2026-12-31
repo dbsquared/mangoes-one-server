@@ -11,7 +11,7 @@
 //       -o /tmp/trade_give_selector_test
 //
 // Data on the server:
-//   mysql -h127.0.0.1 -umangos -pmangos -N -B mangos1 -e "SELECT entry,name,class,subclass,quality,flags,startquest,RequiredLevel,AllowableClass,AllowableRace,RequiredSkill,RequiredSkillRank,RequiredSpell,TotemCategory,spellid_1,spelltrigger_1,spellid_2,spelltrigger_2,spellid_3,spelltrigger_3,spellid_4,spelltrigger_4,spellid_5,spelltrigger_5 FROM item_template" > /tmp/trade_items.tsv
+//   mysql -h127.0.0.1 -umangos -pmangos -N -B mangos1 -e "SELECT entry,name,class,subclass,quality,flags,startquest,RequiredLevel,AllowableClass,AllowableRace,RequiredSkill,RequiredSkillRank,RequiredSpell,TotemCategory,spellid_1,spelltrigger_1,spellid_2,spelltrigger_2,spellid_3,spelltrigger_3,spellid_4,spelltrigger_4,spellid_5,spelltrigger_5,lockid FROM item_template" > /tmp/trade_items.tsv
 //   mysql -h127.0.0.1 -umangos -pmangos -N -B mangos1 -e "SELECT DISTINCT spell FROM npc_trainer UNION SELECT DISTINCT spell FROM npc_trainer_template ORDER BY spell" > /tmp/trade_trainer_spells.tsv
 //   /tmp/trade_give_selector_test /tmp/trade_items.tsv /opt/mangos/one/data/dbc /tmp/trade_trainer_spells.tsv
 
@@ -355,14 +355,19 @@ namespace
         return 0;
     }
 
-    // 24 tab-separated columns, in the order given in the file header.
-    bool LoadItems(std::string const& path, SpellDb const& spells,
+    // 25 tab-separated columns, in the order given in the file header.
+    bool LoadItems(std::string const& path, SpellDb const& spells, Dbc const& locks,
                    std::map<uint32, ItemRow>& items)
     {
         std::ifstream in(path.c_str());
         if (!in)
         {
             return false;
+        }
+        std::map<uint32, uint32> lockRowOf;
+        for (uint32 row = 0; row < locks.records; ++row)
+        {
+            lockRowOf[locks.At(row, 0)] = row;
         }
         std::string line;
         while (std::getline(in, line))
@@ -372,7 +377,7 @@ namespace
                 continue;
             }
             std::vector<std::string> cols = Split(line, '\t');
-            if (cols.size() < 24)
+            if (cols.size() < 25)
             {
                 continue;
             }
@@ -393,6 +398,15 @@ namespace
             info.requiredSkillRank = ParseUInt(cols[11]);
             info.requiredSpell = ParseUInt(cols[12]);
             info.totemCategory = ParseUInt(cols[13]);
+
+            info.requiresLockpicking = false;
+            std::map<uint32, uint32>::const_iterator lockRow = lockRowOf.find(ParseUInt(cols[24]));
+            if (lockRow != lockRowOf.end())
+            {
+                uint32 const* lockData = &locks.data[size_t(lockRow->second) * locks.fields];
+                info.requiresLockpicking =
+                    LockNeedsLockpicking(lockData + 1, lockData + 9);
+            }
 
             uint32 spellId[MAX_ITEM_PROTO_SPELLS] = { 0, 0, 0, 0, 0 };
             uint32 trigger[MAX_ITEM_PROTO_SPELLS] = { 0, 0, 0, 0, 0 };
@@ -542,6 +556,7 @@ namespace
         item.requiredSpell = 0;
         item.totemCategory = 0;
         item.onUse = false;
+        item.requiresLockpicking = false;
         item.recipeSkill = 0;
         item.recipeTaughtSpell = 0;
         return item;
@@ -780,6 +795,22 @@ namespace
         Check(ShouldGiveToMaster(warrior, jcGoods, tables, noReagents),
               "crafted: non-jewelcrafter hands jewelcrafting trade goods over");
 
+        // Class practice items: only rogues keep the Practice Lock.
+        ItemInfo practiceLock = BasicItem(6712, ITEM_CLASS_MISC, 0);
+        BotInfo rogue = BasicBot(CLASS_ROGUE, 0, 0);
+        Check(!ShouldGiveToMaster(rogue, practiceLock, tables, noReagents),
+              "crafted: rogue keeps the Practice Lock");
+        Check(ShouldGiveToMaster(warrior, practiceLock, tables, noReagents),
+              "crafted: non-rogue hands the Practice Lock over");
+
+        // Locked items that need Lockpicking stay with rogues.
+        ItemInfo lockbox = BasicItem(4632, ITEM_CLASS_MISC, 0);
+        lockbox.requiresLockpicking = true;
+        Check(!ShouldGiveToMaster(rogue, lockbox, tables, noReagents),
+              "crafted: rogue keeps a Lockpicking lockbox");
+        Check(ShouldGiveToMaster(warrior, lockbox, tables, noReagents),
+              "crafted: non-rogue hands a Lockpicking lockbox over");
+
         // Protected items are never given, even to nobody.
         ItemInfo poor = BasicItem(9008, ITEM_CLASS_TRADE_GOODS, ITEM_SUBCLASS_PARTS);
         poor.quality = ITEM_QUALITY_POOR;
@@ -849,7 +880,7 @@ namespace
         std::string const label = labelStream.str();
 
         if (item.quality == ITEM_QUALITY_POOR || (item.flags & ITEM_FLAG_CONJURED) ||
-            item.startQuest)
+            item.startQuest || (item.requiresLockpicking && bot.cls == CLASS_ROGUE))
         {
             Check(!give, label + ": protected item given");
             return;
@@ -891,6 +922,10 @@ namespace
                     needed = true;
                 }
                 if (UnreferencedToolBit(item.itemId) & claimed)
+                {
+                    needed = true;
+                }
+                if (IsClassPracticeItem(item.itemId, bot.cls))
                 {
                     needed = true;
                 }
@@ -968,7 +1003,13 @@ int main(int argc, char** argv)
     }
 
     SpellDb spells;
+    Dbc lockDbc;
     RuleTables tables;
+    if (!lockDbc.Load(argv[2] + std::string("/Lock.dbc")))
+    {
+        std::cerr << "cannot read " << argv[2] << "/Lock.dbc\n";
+        return 2;
+    }
     if (!LoadTrainerSpells(argv[3], tables.trainerSpells))
     {
         return 2;
@@ -979,7 +1020,7 @@ int main(int argc, char** argv)
     }
 
     std::map<uint32, ItemRow> items;
-    if (!LoadItems(argv[1], spells, items) || items.empty())
+    if (!LoadItems(argv[1], spells, lockDbc, items) || items.empty())
     {
         std::cerr << "cannot read items from " << argv[1] << "\n";
         return 2;
@@ -1143,6 +1184,21 @@ int main(int argc, char** argv)
     {
         Check(!ShouldGiveToMaster(jeweler, found->second.info, tables, jewelerReagents),
               "live: jewelcrafter keeps Jeweler's Kit");
+    }
+
+    // Lockboxes stay with rogues, who can pick them.
+    BotInfo rogueLive = MakeBot(kClasses[3], spellsBySkill, 0, false);
+    std::set<uint32> rogueReagents;
+    CollectRecipeReagents(rogueLive, tables, rogueReagents);
+    uint32 const lockboxes[] = { 4632, 4633, 4634, 4636, 4637, 4638, 5758, 5759, 5760 };
+    for (size_t i = 0; i < sizeof(lockboxes) / sizeof(lockboxes[0]); ++i)
+    {
+        found = items.find(lockboxes[i]);
+        if (found != items.end())
+        {
+            Check(!ShouldGiveToMaster(rogueLive, found->second.info, tables, rogueReagents),
+                  "live: rogue keeps lockbox " + std::to_string(lockboxes[i]));
+        }
     }
 
     // Trainer-taught recipes only: an alchemist (skill 90, like Round) keeps

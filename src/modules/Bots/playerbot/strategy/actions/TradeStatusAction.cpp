@@ -207,6 +207,13 @@ namespace
         info.flags = proto->Flags;
         info.startQuest = proto->StartQuest != 0;
 
+        info.requiresLockpicking = false;
+        if (LockEntry const* lockInfo = sLockStore.LookupEntry(proto->LockID))
+        {
+            info.requiresLockpicking =
+                tradegive::LockNeedsLockpicking(lockInfo->Type, lockInfo->Index);
+        }
+
         info.requiredLevel = proto->RequiredLevel;
         info.allowableClass = proto->AllowableClass;
         info.allowableRace = proto->AllowableRace;
