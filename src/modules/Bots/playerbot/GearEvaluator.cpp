@@ -19,7 +19,7 @@ using namespace std;
 namespace
 {
     // Composite score threshold in points; below it the pieces count as tied and item level decides.
-    float const GEAR_SCORE_TIE = 0.25f;
+    float const GEAR_SCORE_TIE = 0.50f;
 
     float Clamp(float v, float lo, float hi)
     {
@@ -72,27 +72,34 @@ namespace
         float mana;
     };
 
-    // Role weights: every metric is a relative change in percent; weights add up to about 1
-    GearWeights WeightsForRole(int role)
-    {
-        switch (role)
-        {
-            case 1:  return { 0.70f, 0.00f, 0.10f, 0.00f, 1.00f, 0.10f };  // tank
-            case 2:  return { 0.05f, 1.00f, 0.00f, 0.00f, 0.20f, 0.15f };  // ranged physical
-            case 3:  return { 0.00f, 0.00f, 1.00f, 0.10f, 0.12f, 0.25f };  // caster dps
-            case 4:  return { 0.00f, 0.00f, 0.30f, 1.00f, 0.20f, 0.45f };  // healer
-            default: return { 1.00f, 0.00f, 0.00f, 0.00f, 0.25f, 0.00f };  // melee dps
-        }
-    }
-
     enum GearRole
     {
         GEAR_ROLE_MELEE = 0,
         GEAR_ROLE_TANK = 1,
-        GEAR_ROLE_RANGED = 2,
-        GEAR_ROLE_CASTER = 3,
-        GEAR_ROLE_HEALER = 4
+        GEAR_ROLE_PALADIN_TANK = 2,
+        GEAR_ROLE_RANGED = 3,
+        GEAR_ROLE_CASTER = 4,
+        GEAR_ROLE_HEALER = 5
     };
+
+    // Role weights: every metric is a relative change in percent; weights add up to about 1.
+    // Column order: { melee, ranged, spell, heal, ehp, mana }
+    //   melee  = melee weapon DPS       ranged = ranged weapon DPS
+    //   spell  = spell damage power     heal   = healing power
+    //   ehp    = effective hit points   mana   = mana pool + 20s of mana regen (including spirit)
+    GearWeights WeightsForRole(GearRole role)
+    {
+        switch (role)
+        {
+            //                             melee  ranged spell  heal  ehp  mana
+            case GEAR_ROLE_TANK:         return { 0.70f, 0.00f, 0.00f, 0.00f, 1.00f, 0.00f };  // warrior / feral: rage, no spell or mana
+            case GEAR_ROLE_PALADIN_TANK: return { 0.50f, 0.00f, 0.25f, 0.00f, 1.00f, 0.00f };  // prot paladin: spell-power threat, no mana
+            case GEAR_ROLE_RANGED:       return { 0.05f, 1.00f, 0.00f, 0.00f, 0.20f, 0.15f };  // ranged physical
+            case GEAR_ROLE_CASTER:       return { 0.00f, 0.00f, 1.00f, 0.10f, 0.10f, 0.35f };  // caster dps
+            case GEAR_ROLE_HEALER:       return { 0.00f, 0.00f, 0.30f, 1.00f, 0.10f, 0.55f };  // healer
+            default:                     return { 1.00f, 0.00f, 0.00f, 0.00f, 0.25f, 0.00f };  // melee dps
+        }
+    }
 
     // Extra agility-to-dodge factor, copied from Player::GetDodgeFromAgility (PlayerStats.cpp:234)
     float CritToDodge(uint8 cls)
@@ -436,7 +443,7 @@ GearStats GearEvaluator::Collect(Item* item)
         s.weaponMin = proto->Damage[0].DamageMin;
         s.weaponMax = proto->Damage[0].DamageMax;
         s.weaponSpeed = proto->Delay / 1000.0f;
-        s.weaponDps = (s.weaponMin + s.weaponMax) / 2.0f * 1000.0f / s.weaponSpeed;
+        s.weaponDps = (s.weaponMin + s.weaponMax) / 2.0f / s.weaponSpeed;
     }
 
     // The item's own equip spells (attack power, spell power, healing, mp5...)
@@ -647,7 +654,24 @@ GearMetrics GearEvaluator::BuildMetrics(std::map<uint8, Item*> const& loadout)
     float avoidance = Clamp((max(0.0f, dodge) + max(0.0f, parry) + max(0.0f, block) * 0.5f) / 100.0f, 0.0f, 0.6f);
     m.effectiveHp = hp / max(0.05f, 1.0f - dr) / max(0.4f, 1.0f - avoidance);
 
-    m.manaPool = mana + max(0.0f, baseMp5 + d.mp5) * 20.0f;
+    // Spirit drives mana regen in Player::UpdateManaRegen:
+    // sqrt(Intellect) * gtRegenMPPerSpt(class, level) * Spirit (mp5).
+    // Convert it through the same 20-second horizon as the mp5 term so caster
+    // and healer comparisons actually weigh spirit instead of ignoring it.
+    uint8 regenClass = bot->getClass();
+    uint32 regenLevel = bot->getLevel();
+    float spiritToMp5 = 0.0f;
+    if (regenClass >= 1 && regenLevel >= 1 && regenLevel <= GT_MAX_LEVEL)
+    {
+        GtRegenMPPerSptEntry const* regen = sGtRegenMPPerSptStore.LookupEntry(
+            (regenClass - 1) * GT_MAX_LEVEL + regenLevel - 1);
+        if (regen)
+        {
+            spiritToMp5 = sqrt(max(0.0f, float(bot->GetStat(STAT_INTELLECT)))) * regen->Data;
+        }
+    }
+
+    m.manaPool = mana + max(0.0f, baseMp5 + d.mp5 + d.spirit * spiritToMp5) * 20.0f;
 
     return m;
 }
@@ -660,7 +684,7 @@ float GearEvaluator::Relative(float from, float to, float floor) const
 
 float GearEvaluator::WeightedGain(GearMetrics const& from, GearMetrics const& to) const
 {
-    GearWeights w = WeightsForRole(Role());
+    GearWeights w = WeightsForRole(GearRole(Role()));
 
     float gain = 0.0f;
     gain += w.melee    * Relative(from.meleeDps,     to.meleeDps,     40.0f);
@@ -729,7 +753,7 @@ int GearEvaluator::Role() const
 
     if (ai->IsTank(bot))
     {
-        return GEAR_ROLE_TANK;
+        return cls == CLASS_PALADIN ? GEAR_ROLE_PALADIN_TANK : GEAR_ROLE_TANK;
     }
 
     if (ai->IsRanged(bot))
@@ -745,7 +769,7 @@ int GearEvaluator::Role() const
             return tab == 2 ? GEAR_ROLE_TANK : GEAR_ROLE_MELEE;
         case CLASS_PALADIN:
             if (tab == 0) return GEAR_ROLE_HEALER;
-            if (tab == 1) return GEAR_ROLE_TANK;
+            if (tab == 1) return GEAR_ROLE_PALADIN_TANK;
             return GEAR_ROLE_MELEE;
         case CLASS_DRUID:
             if (tab == 0) return GEAR_ROLE_CASTER;
@@ -1353,7 +1377,7 @@ std::string GearEvaluator::FormatStats(GearStats const& d) const
         { d.expertiseRating, "Expertise Rating" }, { d.defenseRating, "Defense Rating" },
         { d.dodgeRating, "Dodge Rating" }, { d.parryRating, "Parry Rating" }, { d.blockRating, "Block Rating" },
         { d.resilience, "Resilience" }, { d.armor, "Armor" }, { d.blockValue, "Block Value" },
-        { d.health, "Health" }, { d.mana, "Mana" }, { d.weaponDps, "Weapon DPS" }
+        { d.health, "Health" }, { d.mana, "Mana" }
     };
 
     string text;
@@ -1376,6 +1400,20 @@ std::string GearEvaluator::FormatStats(GearStats const& d) const
         ++shown;
     }
 
+    // Weapon DPS is only scored for melee/ranged roles; do not show it to casters and healers.
+    GearWeights w = WeightsForRole(GearRole(Role()));
+    if (shown < 7 && fabs(d.weaponDps) >= 0.5f && (w.melee >= 0.05f || w.ranged >= 0.05f))
+    {
+        if (!text.empty())
+        {
+            text += ", ";
+        }
+
+        text += "Weapon DPS";
+        text += Signed(d.weaponDps);
+        ++shown;
+    }
+
     if (text.empty())
     {
         text = "no stat change";
@@ -1386,7 +1424,7 @@ std::string GearEvaluator::FormatStats(GearStats const& d) const
 
 std::string GearEvaluator::FormatMetrics(GearSwap const& swap) const
 {
-    GearWeights w = WeightsForRole(Role());
+    GearWeights w = WeightsForRole(GearRole(Role()));
     string text;
 
     struct Entry
