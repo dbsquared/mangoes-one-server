@@ -16,6 +16,12 @@ void GenericPriestStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
 {
     CombatStrategy::InitTriggers(triggers);
 
+    // If our current target becomes CC'd (e.g. mage sheep), drop it immediately
+    // and stop wand/melee/spell attacks before they can break crowd control.
+    triggers.push_back(new TriggerNode(
+        "crowd controlled current target",
+        NextAction::array(0, new NextAction("drop crowd controlled target", ACTION_EMERGENCY + 10), NULL)));
+
     triggers.push_back(new TriggerNode(
         "medium health",
         NextAction::array(0, new NextAction("flash heal", 25.0f), NULL)));

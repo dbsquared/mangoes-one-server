@@ -19,6 +19,7 @@
 #include "strategy/actions/LogLevelAction.h"
 #include "strategy/actions/TalkToQuestGiverAction.h"
 #include "strategy/values/LastSpellCastValue.h"
+#include "strategy/CCCheck.h"
 #include "LootObjectStack.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotAI.h"
@@ -1389,6 +1390,12 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, bool checkHasSpell)
         return false;
     }
 
+    // DoT skills are restricted to ~attack, Hunter's Mark and skull-marked targets.
+    if (!positiveSpell && IsRestrictedDotSpell(spellInfo) && !IsAllowedDotTarget(this, target))
+    {
+        return false;
+    }
+
     if (target->IsImmuneToSpell(spellInfo, false))
     {
         return false;
@@ -1484,6 +1491,13 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target)
         out << chatHelper.formatSpell(pSpellInfo);
         TellMaster(out);
         return true;
+    }
+
+    // DoT skills are restricted to ~attack, Hunter's Mark and skull-marked targets.
+    if (pSpellInfo && !IsPositiveSpell(pSpellInfo) && !bot->IsFriendlyTo(target) &&
+        IsRestrictedDotSpell(pSpellInfo) && !IsAllowedDotTarget(this, target))
+    {
+        return false;
     }
 
     aiObjectContext->GetValue<LastMovement&>("last movement")->Get().Set(NULL);

@@ -2,12 +2,14 @@
 #include "../../playerbot.h"
 #include "../actions/GenericActions.h"
 #include "HunterActions.h"
+#include "../CCCheck.h"
 
 using namespace ai;
 
 bool CastSerpentStingAction::isUseful()
 {
-    return AI_VALUE2(uint8, "health", "current target") > 50;
+    return IsAllowedDotTarget(ai, GetTarget()) &&
+        AI_VALUE2(uint8, "health", "current target") > 50;
 }
 
 bool CastViperStingAction::isUseful()

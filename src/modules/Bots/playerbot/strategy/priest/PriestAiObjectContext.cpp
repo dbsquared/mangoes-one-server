@@ -85,10 +85,12 @@ namespace ai
                 creators["vampiric touch"] = &TriggerFactoryInternal::vampiric_touch;
                 creators["shadowform"] = &TriggerFactoryInternal::shadowform;
                 creators["vampiric embrace"] = &TriggerFactoryInternal::vampiric_embrace;
+                creators["crowd controlled current target"] = &TriggerFactoryInternal::crowd_controlled_current_target;
 
             }
 
         private:
+            static Trigger* crowd_controlled_current_target(PlayerbotAI* ai) { return new CrowdControlledCurrentTargetTrigger(ai); }
             static Trigger* vampiric_embrace(PlayerbotAI* ai) { return new VampiricEmbraceTrigger(ai); }
             static Trigger* shadowform(PlayerbotAI* ai) { return new ShadowformTrigger(ai); }
             static Trigger* vampiric_touch(PlayerbotAI* ai) { return new VampiricTouchTrigger(ai); }
@@ -162,9 +164,11 @@ namespace ai
                 creators["vampiric touch"] = &AiObjectContextInternal::vampiric_touch;
                 creators["vampiric embrace"] = &AiObjectContextInternal::vampiric_embrace;
                 creators["dispersion"] = &AiObjectContextInternal::dispersion;
+                creators["drop crowd controlled target"] = &AiObjectContextInternal::drop_crowd_controlled_target;
             }
 
         private:
+            static Action* drop_crowd_controlled_target(PlayerbotAI* ai) { return new DropCrowdControlledTargetAction(ai); }
             static Action* dispersion(PlayerbotAI* ai) { return new CastDispersionAction(ai); }
             static Action* vampiric_embrace(PlayerbotAI* ai) { return new CastVampiricEmbraceAction(ai); }
             static Action* vampiric_touch(PlayerbotAI* ai) { return new CastVampiricTouchAction(ai); }

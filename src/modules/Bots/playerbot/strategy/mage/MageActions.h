@@ -170,6 +170,25 @@ namespace ai
     public:
         CastPolymorphAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "polymorph") {}
         virtual Value<Unit*>* GetTargetValue();
+        virtual bool isPossible();
+        virtual bool isUseful();
+        virtual bool Execute(Event event);
+    private:
+        bool IsValidPolymorphTarget(Unit* target);
+    };
+
+    // True when the group's Star marker (slot 0, the polymorph marker) is stale:
+    // target dead/gone, no longer under CC, no longer needs control, marked as
+    // skull/kill target, marked by Hunter's Mark, or already has a DoT.
+    bool ShouldClearPolymorphMarker(PlayerbotAI* ai);
+
+    class ClearPolymorphMarkerAction : public Action
+    {
+    public:
+        ClearPolymorphMarkerAction(PlayerbotAI* ai) : Action(ai, "clear polymorph marker") {}
+        virtual bool Execute(Event event);
+        virtual bool isPossible() { return true; }
+        virtual bool isUseful() { return true; }
     };
 
     class CastSpellstealAction : public CastSpellAction

@@ -23,6 +23,12 @@ public:
             {
                 return;
             }
+            // Star (0) is the mage's polymorph target marker; do not auto-target it.
+            uint64 star = group->GetTargetIcon(0);
+            if (star && attacker->GetObjectGuid() == ObjectGuid(star))
+            {
+                return;
+            }
         }
         if (!result || result->GetHealth() > attacker->GetHealth())
         {

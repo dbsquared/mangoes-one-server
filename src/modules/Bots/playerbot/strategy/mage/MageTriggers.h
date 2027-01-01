@@ -73,6 +73,13 @@ namespace ai
         PolymorphTrigger(PlayerbotAI* ai) : HasCcTargetTrigger(ai, "polymorph") {}
     };
 
+    class PolymorphMarkerClearTrigger : public Trigger
+    {
+    public:
+        PolymorphMarkerClearTrigger(PlayerbotAI* ai) : Trigger(ai, "clear polymorph marker", 1) {}
+        virtual bool IsActive();
+    };
+
     class RemoveCurseTrigger : public NeedCureTrigger
     {
     public:

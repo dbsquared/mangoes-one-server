@@ -32,9 +32,22 @@ namespace ai
     {
     public:
         PowerWordPainOnAttackerTrigger(PlayerbotAI* ai) : DebuffOnAttackerTrigger(ai, "shadow word: pain") {}
+        virtual bool IsActive();
     };
 
-    DEBUFF_TRIGGER(PowerWordPainTrigger, "shadow word: pain", "shadow word: pain")
+    class PowerWordPainTrigger : public DebuffTrigger
+    {
+    public:
+        PowerWordPainTrigger(PlayerbotAI* ai) : DebuffTrigger(ai, "shadow word: pain") {}
+        virtual bool IsActive();
+    };
+
+    class CrowdControlledCurrentTargetTrigger : public Trigger
+    {
+    public:
+        CrowdControlledCurrentTargetTrigger(PlayerbotAI* ai) : Trigger(ai, "crowd controlled current target", 1) {}
+        virtual bool IsActive();
+    };
     DEBUFF_TRIGGER(DevouringPlagueTrigger, "devouring plague", "devouring plague")
     DEBUFF_TRIGGER(VampiricTouchTrigger, "vampiric touch", "vampiric touch")
 

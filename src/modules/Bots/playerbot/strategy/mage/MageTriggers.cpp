@@ -13,3 +13,8 @@ bool MageArmorTrigger::IsActive()
         !ai->HasAura("molten armor", target) &&
         !ai->HasAura("mage armor", target);
 }
+
+bool PolymorphMarkerClearTrigger::IsActive()
+{
+    return ShouldClearPolymorphMarker(ai);
+}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../actions/GenericActions.h"
+#include "../CCCheck.h"
 
 namespace ai
 {
@@ -123,23 +124,61 @@ namespace ai
         CastInnerFireAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "inner fire") {}
     };
 
-    BEGIN_SPELL_ACTION(CastHolyNovaAction, "holy nova")
-    virtual bool isUseful() {
-        return !ai->HasAura("shadowform", AI_VALUE(Unit*, "self target"));
-    }
-    END_SPELL_ACTION()
+    // Offensive priest spells never target crowd-controlled enemies (sheep, sap,
+    // fear, banish, roots, etc.), and re-check the target right before casting.
+    template <typename TBase>
+    class PriestOffensiveSpellAction : public TBase
+    {
+    public:
+        PriestOffensiveSpellAction(PlayerbotAI* ai, string spell) : TBase(ai, spell) {}
 
-    BEGIN_RANGED_SPELL_ACTION(CastHolyFireAction, "holy fire")
-        virtual bool isUseful() {
-            return !ai->HasAura("shadowform", AI_VALUE(Unit*, "self target"));
+        virtual bool isPossible()
+        {
+            return IsValidPriestTarget(this->GetTarget()) && TBase::isPossible();
         }
-    END_SPELL_ACTION()
 
-    BEGIN_RANGED_SPELL_ACTION(CastSmiteAction, "smite")
-        virtual bool isUseful() {
-            return !ai->HasAura("shadowform", AI_VALUE(Unit*, "self target"));
+        virtual bool isUseful()
+        {
+            return IsValidPriestTarget(this->GetTarget()) && TBase::isUseful();
         }
-    END_SPELL_ACTION()
+
+        virtual bool Execute(Event event)
+        {
+            Unit* target = this->GetTarget();
+            if (!IsValidPriestTarget(target))
+            {
+                return false;
+            }
+            return this->ai->CastSpell(this->spell, target);
+        }
+
+    protected:
+        virtual bool IsValidPriestTarget(Unit* target)
+        {
+            return target && !target->IsDead() && !IsCrowdControlledUnit(target);
+        }
+    };
+
+    class CastHolyNovaAction : public PriestOffensiveSpellAction<CastSpellAction>
+    {
+    public:
+        CastHolyNovaAction(PlayerbotAI* ai) : PriestOffensiveSpellAction<CastSpellAction>(ai, "holy nova") {}
+        virtual bool isUseful();
+    };
+
+    class CastHolyFireAction : public PriestOffensiveSpellAction<CastSpellAction>
+    {
+    public:
+        CastHolyFireAction(PlayerbotAI* ai) : PriestOffensiveSpellAction<CastSpellAction>(ai, "holy fire") {}
+        virtual bool isUseful();
+    };
+
+    class CastSmiteAction : public PriestOffensiveSpellAction<CastSpellAction>
+    {
+    public:
+        CastSmiteAction(PlayerbotAI* ai) : PriestOffensiveSpellAction<CastSpellAction>(ai, "smite") {}
+        virtual bool isUseful();
+    };
 
     class CastPowerWordFortitudeOnPartyAction : public BuffOnPartyAction {
     public:
@@ -151,29 +190,54 @@ namespace ai
         CastDivineSpiritOnPartyAction(PlayerbotAI* ai) : BuffOnPartyAction(ai, "divine spirit") {}
     };
 
-    class CastPowerWordPainAction : public CastDebuffSpellAction
+    class CastPowerWordPainAction : public PriestOffensiveSpellAction<CastDebuffSpellAction>
     {
     public:
-        CastPowerWordPainAction(PlayerbotAI* ai) : CastDebuffSpellAction(ai, "shadow word: pain") {}
+        CastPowerWordPainAction(PlayerbotAI* ai) : PriestOffensiveSpellAction<CastDebuffSpellAction>(ai, "shadow word: pain") {}
+    protected:
+        virtual bool IsValidPriestTarget(Unit* target);
     };
 
-    class CastPowerWordPainOnAttackerAction : public CastDebuffSpellOnAttackerAction
+    class CastPowerWordPainOnAttackerAction : public PriestOffensiveSpellAction<CastDebuffSpellOnAttackerAction>
     {
     public:
-        CastPowerWordPainOnAttackerAction(PlayerbotAI* ai) : CastDebuffSpellOnAttackerAction(ai, "shadow word: pain") {}
+        CastPowerWordPainOnAttackerAction(PlayerbotAI* ai) : PriestOffensiveSpellAction<CastDebuffSpellOnAttackerAction>(ai, "shadow word: pain") {}
+    protected:
+        virtual bool IsValidPriestTarget(Unit* target);
     };
 
-    BEGIN_DEBUFF_ACTION(CastDevouringPlagueAction, "devouring plague")
-    END_SPELL_ACTION()
+    class CastDevouringPlagueAction : public PriestOffensiveSpellAction<CastDebuffSpellAction>
+    {
+    public:
+        CastDevouringPlagueAction(PlayerbotAI* ai) : PriestOffensiveSpellAction<CastDebuffSpellAction>(ai, "devouring plague") {}
+    };
 
-    BEGIN_DEBUFF_ACTION(CastVampiricTouchAction, "vampiric touch")
-    END_SPELL_ACTION()
+    class CastVampiricTouchAction : public PriestOffensiveSpellAction<CastDebuffSpellAction>
+    {
+    public:
+        CastVampiricTouchAction(PlayerbotAI* ai) : PriestOffensiveSpellAction<CastDebuffSpellAction>(ai, "vampiric touch") {}
+    };
 
-    BEGIN_RANGED_SPELL_ACTION(CastMindBlastAction, "mind blast")
-    END_SPELL_ACTION()
+    class CastMindBlastAction : public PriestOffensiveSpellAction<CastSpellAction>
+    {
+    public:
+        CastMindBlastAction(PlayerbotAI* ai) : PriestOffensiveSpellAction<CastSpellAction>(ai, "mind blast") {}
+    };
 
-    BEGIN_RANGED_SPELL_ACTION(CastMindFlayAction, "mind flay")
-    END_SPELL_ACTION()
+    class CastMindFlayAction : public PriestOffensiveSpellAction<CastSpellAction>
+    {
+    public:
+        CastMindFlayAction(PlayerbotAI* ai) : PriestOffensiveSpellAction<CastSpellAction>(ai, "mind flay") {}
+    };
+
+    class DropCrowdControlledTargetAction : public Action
+    {
+    public:
+        DropCrowdControlledTargetAction(PlayerbotAI* ai) : Action(ai, "drop crowd controlled target") {}
+        virtual bool Execute(Event event);
+        virtual bool isPossible() { return true; }
+        virtual bool isUseful() { return true; }
+    };
 
     class CastCureDiseaseAction : public CastCureSpellAction {
     public:

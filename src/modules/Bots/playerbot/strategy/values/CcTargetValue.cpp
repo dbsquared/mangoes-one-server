@@ -3,6 +3,7 @@
 #include "CcTargetValue.h"
 #include "../../PlayerbotAIConfig.h"
 #include "../Action.h"
+#include "../CCCheck.h"
 
 using namespace ai;
 
@@ -20,6 +21,23 @@ public:
     {
         Player* bot = ai->GetBot();
         if (*ai->GetAiObjectContext()->GetValue<Unit*>("current target") == creature)
+        {
+            return;
+        }
+
+        // Never try to re-CC a target already under crowd control (sheep, sap,
+        // fear, banish, roots, etc.).
+        if (IsCrowdControlledUnit(creature))
+        {
+            return;
+        }
+
+        // Polymorph is only for control targets: skip targets already carrying a
+        // DoT, marked as the kill target (skull), or marked by Hunter's Mark.
+        if (spell == "polymorph" &&
+            (HasDamageOverTimeAura(creature) ||
+             IsSkullMarked(bot, creature) ||
+             HasAuraBySpellName(creature, "hunter's mark")))
         {
             return;
         }

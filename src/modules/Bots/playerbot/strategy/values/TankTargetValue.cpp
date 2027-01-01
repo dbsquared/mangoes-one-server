@@ -26,6 +26,12 @@ public:
             {
                 return;
             }
+            // Star (0) is the mage's polymorph target marker; do not auto-target it.
+            uint64 star = group->GetTargetIcon(0);
+            if (star && creature->GetObjectGuid() == ObjectGuid(star))
+            {
+                return;
+            }
         }
 
         float threat = threatManager->getThreat(bot);
