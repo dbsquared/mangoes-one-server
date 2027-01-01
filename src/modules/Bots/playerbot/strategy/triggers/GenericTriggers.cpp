@@ -4,6 +4,7 @@
 #include "GenericTriggers.h"
 #include "../../LootObjectStack.h"
 #include "../../PlayerbotAIConfig.h"
+#include "../CCCheck.h"
 
 using namespace ai;
 
@@ -94,6 +95,21 @@ bool AoeTrigger::IsActive()
 
 bool DebuffTrigger::IsActive()
 {
+    Unit* target = GetTarget();
+    if (!target)
+    {
+        return false;
+    }
+
+    // Restricted DoT debuffs may only be applied to ~attack, Hunter's Mark or
+    // skull-marked targets (never to crowd-controlled targets).
+    uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
+    SpellEntry const* spellInfo = spellId ? sSpellStore.LookupEntry(spellId) : NULL;
+    if (IsRestrictedDotSpell(spellInfo) && !IsAllowedDotTarget(ai, target))
+    {
+        return false;
+    }
+
     return BuffTrigger::IsActive() && AI_VALUE2(uint8, "health", "current target") > 25;
 }
 

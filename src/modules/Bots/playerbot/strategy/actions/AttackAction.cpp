@@ -39,6 +39,13 @@ bool AttackMyTargetAction::Execute(Event event)
 
     Unit* target = ai->GetUnit(guid);
 
+    if (target)
+    {
+        // Remember the master's ~attack target: DoT skills are only allowed on
+        // this target, Hunter's Mark targets and skull-marked targets.
+        SetAttackCommandTarget(bot, target->GetObjectGuid());
+    }
+
     // Player typed ~attack on the star-marked polymorph target: release the
     // star so the whole party is free to attack it.
     Group* group = bot->GetGroup();

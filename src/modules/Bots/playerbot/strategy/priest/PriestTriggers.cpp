@@ -13,14 +13,13 @@ bool PowerWordPainOnAttackerTrigger::IsActive()
         return false;
     }
     Unit* target = GetTarget();
-    return target && !IsCrowdControlledUnit(target);
+    return target && IsAllowedDotTarget(ai, target);
 }
 
 bool PowerWordPainTrigger::IsActive()
 {
     Unit* target = GetTarget();
-    return DebuffTrigger::IsActive() && !IsCrowdControlledUnit(target) &&
-        IsActiveEngagedTarget(ai, target);
+    return DebuffTrigger::IsActive() && IsAllowedDotTarget(ai, target);
 }
 
 bool CrowdControlledCurrentTargetTrigger::IsActive()

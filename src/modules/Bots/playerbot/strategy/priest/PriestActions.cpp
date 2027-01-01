@@ -27,16 +27,16 @@ bool CastSmiteAction::isUseful()
 
 bool CastPowerWordPainAction::IsValidPriestTarget(Unit* target)
 {
-    // Pain on the active target only, and never on a CC'd enemy.
+    // Pain only on ~attack, Hunter's Mark or skull-marked targets, never on CC.
     return PriestOffensiveSpellAction<CastDebuffSpellAction>::IsValidPriestTarget(target) &&
-        IsActiveEngagedTarget(ai, target);
+        IsAllowedDotTarget(ai, target);
 }
 
 bool CastPowerWordPainOnAttackerAction::IsValidPriestTarget(Unit* target)
 {
-    // Multi-DoT (AOE) Pain on engaged attackers, never on CC'd enemies.
+    // Multi-DoT (AOE) Pain follows the same whitelist, never on CC'd enemies.
     return PriestOffensiveSpellAction<CastDebuffSpellOnAttackerAction>::IsValidPriestTarget(target) &&
-        IsActiveEngagedTarget(ai, target);
+        IsAllowedDotTarget(ai, target);
 }
 
 bool DropCrowdControlledTargetAction::Execute(Event event)

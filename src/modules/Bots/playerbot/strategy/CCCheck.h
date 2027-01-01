@@ -5,6 +5,7 @@
 #include "Group.h"
 #include "SpellAuraDefines.h"
 #include <ctype.h>
+#include <map>
 
 namespace ai
 {
@@ -127,6 +128,71 @@ namespace ai
         return HasRaidTargetIcon(bot, unit, 7);
     }
 
+    // Last target explicitly ordered with the master's ~attack chat command,
+    // keyed by bot GUID (the AttackMyTargetAction runs on every bot that
+    // receives the command and records its own entry).
+    inline std::map<uint64, ObjectGuid>& AttackCommandTargets()
+    {
+        static std::map<uint64, ObjectGuid> targets;
+        return targets;
+    }
+
+    inline void SetAttackCommandTarget(Player* bot, ObjectGuid targetGuid)
+    {
+        if (!bot)
+        {
+            return;
+        }
+        AttackCommandTargets()[bot->GetObjectGuid().GetRawValue()] = targetGuid;
+    }
+
+    inline ObjectGuid GetAttackCommandTarget(Player* bot)
+    {
+        if (!bot)
+        {
+            return ObjectGuid();
+        }
+        std::map<uint64, ObjectGuid>& targets = AttackCommandTargets();
+        std::map<uint64, ObjectGuid>::const_iterator it = targets.find(bot->GetObjectGuid().GetRawValue());
+        return it != targets.end() ? it->second : ObjectGuid();
+    }
+
+    // DoT skills may only be applied to a target that is:
+    //  - the master's current ~attack target, or
+    //  - marked with Hunter's Mark, or
+    //  - marked with the skull raid icon.
+    // Crowd-controlled targets are always excluded so a DoT cannot break CC.
+    inline bool IsAllowedDotTarget(PlayerbotAI* ai, Unit* target)
+    {
+        if (!ai || !target)
+        {
+            return false;
+        }
+
+        Player* bot = ai->GetBot();
+        if (!bot || target->IsDead() || bot->IsFriendlyTo(target))
+        {
+            return false;
+        }
+
+        if (IsCrowdControlledUnit(target))
+        {
+            return false;
+        }
+
+        if (GetAttackCommandTarget(bot) == target->GetObjectGuid())
+        {
+            return true;
+        }
+
+        if (HasAuraBySpellName(target, "hunter's mark"))
+        {
+            return true;
+        }
+
+        return IsSkullMarked(bot, target);
+    }
+
     // True if the unit already has a damaging periodic effect on it (SWP, Corruption,
     // Vampiric Touch, Ignite, Living Bomb, etc.) which would tick and break sheep.
     inline bool HasDamageOverTimeAura(Unit* unit)
@@ -197,6 +263,95 @@ namespace ai
         }
 
         return false;
+    }
+
+    // True if a spell applies periodic damage (direct DoT, leech or periodic
+    // damage triggered by the aura such as Living Bomb).
+    inline bool SpellAppliesPeriodicDamage(SpellEntry const* spellInfo)
+    {
+        if (!spellInfo)
+        {
+            return false;
+        }
+
+        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        {
+            uint32 aura = spellInfo->EffectAura[i];
+            if (aura == SPELL_AURA_PERIODIC_DAMAGE ||
+                aura == SPELL_AURA_PERIODIC_DAMAGE_PERCENT ||
+                aura == SPELL_AURA_PERIODIC_LEECH)
+            {
+                return true;
+            }
+
+            if (aura == SPELL_AURA_PERIODIC_TRIGGER_SPELL && spellInfo->EffectTriggerSpell[i])
+            {
+                SpellEntry const* triggerSpell = sSpellStore.LookupEntry(spellInfo->EffectTriggerSpell[i]);
+                if (!triggerSpell)
+                {
+                    continue;
+                }
+                for (uint32 e = 0; e < MAX_EFFECT_INDEX; ++e)
+                {
+                    if (triggerSpell->Effect[e] == SPELL_EFFECT_SCHOOL_DAMAGE ||
+                        triggerSpell->Effect[e] == SPELL_EFFECT_HEALTH_LEECH)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // DoT skills restricted to allowed targets (SWP, Devouring Plague, Vampiric
+    // Touch, Serpent Sting, Black Arrow, Corruption, Curse of Agony, Siphon Life,
+    // Unstable Affliction, Immolate, Seed of Corruption, Insect Swarm, Moonfire,
+    // Rip, Rake, Rend, Garrote, Rupture, Flame Shock, Living Bomb, ...).
+    // Excluded on purpose:
+    //  - direct-damage nukes with an incidental DoT rider (Fireball/Pyroblast)
+    //  - ground-targeted AoE (Blizzard, Flamestrike, Volley, Rain of Fire, Hurricane)
+    //  - channeled spells (Mind Flay, Drain Life/Drain Soul, Hellfire, Volley)
+    inline bool IsRestrictedDotSpell(SpellEntry const* spellInfo)
+    {
+        if (!spellInfo)
+        {
+            return false;
+        }
+
+        if (IsPositiveSpell(spellInfo))
+        {
+            return false;
+        }
+
+        if (spellInfo->Targets & (TARGET_FLAG_DEST_LOCATION | TARGET_FLAG_SOURCE_LOCATION))
+        {
+            return false;
+        }
+
+        if (spellInfo->AttributesEx & (SPELL_ATTR_EX_CHANNELED_1 | SPELL_ATTR_EX_CHANNELED_2))
+        {
+            return false;
+        }
+
+        if (!SpellAppliesPeriodicDamage(spellInfo))
+        {
+            return false;
+        }
+
+        string name = spellInfo->Name_lang[0];
+        for (size_t i = 0; i < name.size(); ++i)
+        {
+            name[i] = (char)tolower((unsigned char)name[i]);
+        }
+
+        if (name == "fireball" || name == "pyroblast" || name == "frostfire bolt")
+        {
+            return false;
+        }
+
+        return true;
     }
 
     // True if the unit is an actively engaged enemy (in the bot's threat/attacker
