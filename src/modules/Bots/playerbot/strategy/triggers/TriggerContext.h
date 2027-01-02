@@ -9,6 +9,14 @@
 
 namespace ai
 {
+    // Fires when an equipped weapon has no temporary enchant and the bot carries
+    // a role-appropriate consumable (oil, sharpening/weightstone, rogue poison).
+    class NoWeaponBuffTrigger : public Trigger
+    {
+    public:
+        NoWeaponBuffTrigger(PlayerbotAI* ai) : Trigger(ai, "no weapon buff") {}
+        virtual bool IsActive();
+    };
 
     class TriggerContext : public NamedObjectContext<Trigger>
     {
@@ -78,6 +86,7 @@ namespace ai
             creators["no possible targets"] = &TriggerContext::no_possible_targets;
 
             creators["no drink"] = &TriggerContext::no_drink;
+            creators["no weapon buff"] = &TriggerContext::no_weapon_buff;
             creators["no food"] = &TriggerContext::no_food;
 
             creators["panic"] = &TriggerContext::panic;
@@ -116,6 +125,7 @@ namespace ai
         static Trigger* not_facing_target(PlayerbotAI* ai) { return new IsNotFacingTargetTrigger(ai); }
         static Trigger* panic(PlayerbotAI* ai) { return new PanicTrigger(ai); }
         static Trigger* no_drink(PlayerbotAI* ai) { return new NoDrinkTrigger(ai); }
+        static Trigger* no_weapon_buff(PlayerbotAI* ai) { return new NoWeaponBuffTrigger(ai); }
         static Trigger* no_food(PlayerbotAI* ai) { return new NoFoodTrigger(ai); }
         static Trigger* LightAoe(PlayerbotAI* ai) { return new LightAoeTrigger(ai); }
         static Trigger* MediumAoe(PlayerbotAI* ai) { return new MediumAoeTrigger(ai); }

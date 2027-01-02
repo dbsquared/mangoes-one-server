@@ -72,16 +72,6 @@ namespace
         float mana;
     };
 
-    enum GearRole
-    {
-        GEAR_ROLE_MELEE = 0,
-        GEAR_ROLE_TANK = 1,
-        GEAR_ROLE_PALADIN_TANK = 2,
-        GEAR_ROLE_RANGED = 3,
-        GEAR_ROLE_CASTER = 4,
-        GEAR_ROLE_HEALER = 5
-    };
-
     // Role weights: every metric is a relative change in percent; weights add up to about 1.
     // Column order: { melee, ranged, spell, heal, ehp, mana }
     //   melee  = melee weapon DPS       ranged = ranged weapon DPS

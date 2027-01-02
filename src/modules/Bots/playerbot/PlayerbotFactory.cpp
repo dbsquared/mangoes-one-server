@@ -2,6 +2,8 @@
 #include "../botpch.h"
 #include "playerbot.h"
 #include "PlayerbotFactory.h"
+#include "GearEvaluator.h"
+#include "strategy/actions/UseItemAction.h"
 void AutoAssignBotTalents(Player* bot);
 
 #include "SQLStorages.h"
@@ -57,6 +59,7 @@ void PlayerbotFactory::Refresh()
     InitAmmo();
     InitFood();
     InitPotions();
+    InitWeaponBuffs();
     InitPet();
 
     uint32 money = urand(level * 1000, level * 5 * 1000);
@@ -187,6 +190,7 @@ void PlayerbotFactory::Randomize(bool incremental)
 
     sLog.outDetail("Initializing potions...");
     InitPotions();
+    InitWeaponBuffs();
 
     sLog.outDetail("Initializing second equipment set...");
     InitSecondEquipmentSet();
@@ -1963,6 +1967,115 @@ void PlayerbotFactory::InitPotions()
             newItem->AddToUpdateQueueOf(bot);
         }
    }
+}
+
+/**
+ * Stocks role-appropriate weapon buff consumables (oils, stones, rogue poisons).
+ * Oils are not stackable, so cap them at 3 items to limit bag usage.
+ * Re-running this is idempotent: already-stocked amounts are left untouched.
+ */
+void PlayerbotFactory::InitWeaponBuffs()
+{
+    PlayerbotAI* ai = bot->GetPlayerbotAI();
+    if (!ai)
+    {
+        return;
+    }
+
+    int role = GearEvaluator(ai).Role();
+    // Shaman weapon imbues own the temporary enchant slot; hunters use ranged weapons.
+    if (bot->getClass() == CLASS_SHAMAN || role == GEAR_ROLE_RANGED)
+    {
+        return;
+    }
+
+    vector<uint32> stockIds;
+    vector<uint32> stockCaps;
+    uint8 level = bot->getLevel();
+
+    if (bot->getClass() == CLASS_ROGUE)
+    {
+        WeaponBuffItem const* instant = WeaponBuffPolicy::FindStockItem(WBUFF_POISON_INSTANT, level);
+        WeaponBuffItem const* deadly = WeaponBuffPolicy::FindStockItem(WBUFF_POISON_DEADLY, level);
+        if (instant)
+        {
+            stockIds.push_back(instant->itemId);
+            stockCaps.push_back(20);
+        }
+        if (deadly)
+        {
+            stockIds.push_back(deadly->itemId);
+            stockCaps.push_back(20);
+        }
+        if (!instant && !deadly)
+        {
+            // Low-level rogues without poisons: stock a fitting stone instead.
+            uint8 kinds[6];
+            int count = 0;
+            WeaponBuffPolicy::GetPreferredKinds(ai, false, kinds, count);
+            for (int k = 0; k < count; ++k)
+            {
+                if (kinds[k] != WBUFF_MELEE_SHARPEN && kinds[k] != WBUFF_MELEE_WEIGHT)
+                {
+                    continue;
+                }
+                WeaponBuffItem const* stone = WeaponBuffPolicy::FindStockItem(kinds[k], level);
+                if (stone)
+                {
+                    stockIds.push_back(stone->itemId);
+                    stockCaps.push_back(20);
+                }
+            }
+        }
+    }
+    else if (role == GEAR_ROLE_CASTER)
+    {
+        WeaponBuffItem const* oil = WeaponBuffPolicy::FindStockItem(WBUFF_SPELL_POWER, level);
+        if (oil)
+        {
+            stockIds.push_back(oil->itemId);
+            stockCaps.push_back(3); // oils have stackable=1
+        }
+    }
+    else if (role == GEAR_ROLE_HEALER)
+    {
+        WeaponBuffItem const* oil = WeaponBuffPolicy::FindStockItem(WBUFF_MANA_REGEN, level);
+        if (oil)
+        {
+            stockIds.push_back(oil->itemId);
+            stockCaps.push_back(3);
+        }
+    }
+    else
+    {
+        // Melee / tank: stock both bladed and blunt stones to cover weapon swaps.
+        WeaponBuffItem const* sharpen = WeaponBuffPolicy::FindStockItem(WBUFF_MELEE_SHARPEN, level);
+        WeaponBuffItem const* weight = WeaponBuffPolicy::FindStockItem(WBUFF_MELEE_WEIGHT, level);
+        if (sharpen)
+        {
+            stockIds.push_back(sharpen->itemId);
+            stockCaps.push_back(20);
+        }
+        if (weight)
+        {
+            stockIds.push_back(weight->itemId);
+            stockCaps.push_back(20);
+        }
+    }
+
+    for (size_t i = 0; i < stockIds.size(); ++i)
+    {
+        uint32 have = bot->GetItemCount(stockIds[i]);
+        if (have >= stockCaps[i])
+        {
+            continue;
+        }
+        Item* newItem = bot->StoreNewItemInInventorySlot(stockIds[i], stockCaps[i] - have);
+        if (newItem)
+        {
+            newItem->AddToUpdateQueueOf(bot);
+        }
+    }
 }
 
 /**
