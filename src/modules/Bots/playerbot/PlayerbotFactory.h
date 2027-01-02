@@ -174,6 +174,11 @@ private:
     void InitPotions();
 
     /**
+     * @brief Stocks role-appropriate weapon buff consumables (oils, stones, rogue poisons).
+     */
+    void InitWeaponBuffs();
+
+    /**
      * @brief Initializes the food for the player bot.
      */
     void InitFood();

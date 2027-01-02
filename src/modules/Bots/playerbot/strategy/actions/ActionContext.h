@@ -40,6 +40,7 @@ namespace ai
             creators["arcane torrent"] = &ActionContext::arcane_torrent;
             creators["end pull"] = &ActionContext::end_pull;
             creators["healthstone"] = &ActionContext::healthstone;
+            creators["apply weapon buff"] = &ActionContext::apply_weapon_buff;
             creators["healing potion"] = &ActionContext::healing_potion;
             creators["mana potion"] = &ActionContext::mana_potion;
             creators["food"] = &ActionContext::food;
@@ -121,6 +122,7 @@ namespace ai
         static Action* mana_potion(PlayerbotAI* ai) { return new UseManaPotion(ai); }
         static Action* healing_potion(PlayerbotAI* ai) { return new UseHealingPotion(ai); }
         static Action* healthstone(PlayerbotAI* ai) { return new UseItemAction(ai, "healthstone"); }
+        static Action* apply_weapon_buff(PlayerbotAI* ai) { return new ApplyWeaponBuffAction(ai); }
         static Action* move_out_of_enemy_contact(PlayerbotAI* ai) { return new MoveOutOfEnemyContactAction(ai); }
         static Action* set_facing(PlayerbotAI* ai) { return new SetFacingTargetAction(ai); }
         static Action* say(PlayerbotAI* ai) { return new SayAction(ai); }
