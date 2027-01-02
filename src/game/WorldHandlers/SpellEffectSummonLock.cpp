@@ -209,6 +209,16 @@ void Spell::EffectOpenLock(SpellEffectIndex eff_idx)
         return;
     }
 
+    // A successfully opened chest must stop advertising GO_FLAG_LOCKED. The
+    // flag comes from gameobject_template.flags and otherwise stays set until
+    // the chest respawns, so clients keep showing a picked chest as locked and
+    // other group members -- including the master looter -- cannot open it to
+    // loot or distribute the remaining items. Only chests are cleared: locked
+    // doors and other objects must stay locked for the next opener. Respawn
+    // restores the template flag (GameObjectUpdate.cpp).
+    if (gameObjTarget && gameObjTarget->GetGoType() == GAMEOBJECT_TYPE_CHEST)
+        gameObjTarget->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED);
+
     // mark item as unlocked
     if (itemTarget)
     {
