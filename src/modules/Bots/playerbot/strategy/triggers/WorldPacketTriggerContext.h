@@ -27,6 +27,7 @@ namespace ai
             creators["within area trigger"] = &WorldPacketTriggerContext::within_area_trigger;
             creators["check mount state"] = &WorldPacketTriggerContext::check_mount_state;
             creators["activate taxi"] = &WorldPacketTriggerContext::taxi;
+            creators["taxi query"] = &WorldPacketTriggerContext::taxi_query;
             creators["trade status"] = &WorldPacketTriggerContext::trade_status;
             creators["loot response"] = &WorldPacketTriggerContext::loot_response;
             creators["out of react range"] = &WorldPacketTriggerContext::out_of_react_range;
@@ -85,5 +86,6 @@ namespace ai
         static Trigger* quest_share(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "quest share"); }
         static Trigger* loot_roll(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "loot roll"); }
         static Trigger* taxi(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "activate taxi"); }
+        static Trigger* taxi_query(PlayerbotAI* ai) { return new WorldPacketTrigger(ai, "taxi query"); }
     };
 };

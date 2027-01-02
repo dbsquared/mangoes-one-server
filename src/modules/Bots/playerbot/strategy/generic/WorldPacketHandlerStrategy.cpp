@@ -38,7 +38,7 @@ void WorldPacketHandlerStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "gossip hello",
         NextAction::array(0,
-            new NextAction("trainer", relevance), new NextAction("vendor", relevance), NULL)));
+            new NextAction("trainer", relevance), new NextAction("vendor", relevance), new NextAction("taxi", relevance), NULL)));
 
     // A plain vendor has no gossip/quest flags, so the client sends
     // CMSG_LIST_INVENTORY directly when the master opens it. Only run the
@@ -50,6 +50,13 @@ void WorldPacketHandlerStrategy::InitTriggers(std::list<TriggerNode*> &triggers)
     triggers.push_back(new TriggerNode(
         "activate taxi",
         NextAction::array(0, new NextAction("remember taxi", relevance), new NextAction("taxi", relevance), NULL)));
+
+    // The master opened a flight master's menu. The client sends
+    // CMSG_TAXIQUERYAVAILABLENODES then and the server learns the flight
+    // point, so let the bot learn the same node.
+    triggers.push_back(new TriggerNode(
+        "taxi query",
+        NextAction::array(0, new NextAction("taxi", relevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "taxi done",
